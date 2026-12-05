@@ -87,7 +87,8 @@ export type AdminTab =
   | 'EMAIL_NOTIFICATIONS'
   | 'AUDIT_LOGS' 
   | 'SECURITY'
-  | 'CPANEL_MYSQL';
+  | 'CPANEL_MYSQL'
+  | 'COLOR_PALETTE';
 
 interface ToastNotice {
   id: string;

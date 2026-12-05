@@ -19,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Mail,
+  Palette,
 } from 'lucide-react';
 
 export const AdminHeader: React.FC = () => {
@@ -155,6 +156,12 @@ export const AdminHeader: React.FC = () => {
       label: 'cPanel & MySQL Hub',
       icon: <Database className="w-4 h-4 text-emerald-400" />,
       roles: ['SUPER_ADMIN', 'LOAN_SPECIALIST', 'COMPLIANCE_OFFICER', 'CUSTOMER_SUPPORT'],
+    },
+    {
+      id: 'COLOR_PALETTE',
+      label: 'UI/UX Color Palette',
+      icon: <Palette className="w-4 h-4 text-emerald-400" />,
+      roles: ['SUPER_ADMIN', 'CUSTOMER_SUPPORT', 'COMPLIANCE_OFFICER'],
     },
   ];
 

@@ -8,6 +8,13 @@
     --sar: env(safe-area-inset-right, 0px);
     --sab: env(safe-area-inset-bottom, 0px);
     --sal: env(safe-area-inset-left, 0px);
+    --broker-navy-deep: #020617;
+    --broker-navy-surface: #0F172A;
+    --broker-navy-border: #1E293B;
+    --broker-emerald: #10B981;
+    --broker-emerald-hover: #34D399;
+    --broker-offwhite: #F8FAFC;
+    --broker-muted: #94A3B8;
   }
   
   html {
@@ -16,6 +23,8 @@
     text-size-adjust: 100%;
     overflow-x: hidden;
     width: 100%;
+    background-color: var(--broker-navy-deep);
+    color: var(--broker-offwhite);
   }
 
   body {
@@ -24,6 +33,8 @@
     width: 100%;
     min-height: 100vh;
     min-height: 100dvh;
+    background-color: var(--broker-navy-deep);
+    color: var(--broker-offwhite);
     /* iOS Safari safe area insets padding */
     padding-top: env(safe-area-inset-top, 0);
     padding-bottom: env(safe-area-inset-bottom, 0);
@@ -34,6 +45,7 @@
   h1, h2, h3, .font-display {
     font-family: var(--font-heading);
     letter-spacing: -0.015em;
+    color: var(--broker-offwhite);
   }
 
   /* Prevent automatic iOS font-zoom distortion on input focus */

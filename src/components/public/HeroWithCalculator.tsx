@@ -283,44 +283,7 @@ export const HeroWithCalculator: React.FC<HeroWithCalculatorProps> = ({ onSelect
                   </div>
                 </div>
 
-                {/* AUTOMATED RECOMMENDED TIER CARD (Core requirement) */}
-                <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-emerald-500/40 rounded-xl p-4 relative overflow-hidden">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs text-amber-400 font-semibold mb-1">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Recommended Membership Tier:</span>
-                      </div>
-                      <div className="text-lg font-display font-bold text-white">
-                        {recommendedTier.name}
-                      </div>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Covers up to <strong className="text-white">${recommendedTier.maxLoanLimit.toLocaleString()}</strong> · Underwriting SLA: {recommendedTier.processingSLA}
-                      </p>
-                    </div>
 
-                    <div className="text-right">
-                      <div className="text-lg font-display font-bold text-emerald-400">
-                        ${recommendedTier.price.toLocaleString()}
-                      </div>
-                      <span className="text-[10px] text-slate-400">/{recommendedTier.period}</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">
-                      {recommendedTier.dedicatedBroker ? 'Dedicated Wealth Advisor Included' : 'Standard Brokerage Access'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTier(recommendedTier.id)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold text-xs transition-all flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                    >
-                      <span>Unlock This Tier</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
 
               </div>
             </div>

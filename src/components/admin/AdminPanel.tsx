@@ -15,6 +15,7 @@ import { AdminHomepageCMS } from './AdminHomepageCMS';
 import { AdminBrandingSettings } from './AdminBrandingSettings';
 import { AdminCPanelMySQL } from './AdminCPanelMySQL';
 import { AdminEmailNotifications } from './AdminEmailNotifications';
+import { AdminColorPalette } from './AdminColorPalette';
 import { AdminLoginPage } from './AdminLoginPage';
 
 export const AdminPanel: React.FC = () => {
@@ -43,6 +44,7 @@ export const AdminPanel: React.FC = () => {
         {adminTab === 'AUDIT_LOGS' && <AdminFinancialAudit />}
         {adminTab === 'SECURITY' && <AdminSecurityConsole />}
         {adminTab === 'CPANEL_MYSQL' && <AdminCPanelMySQL />}
+        {adminTab === 'COLOR_PALETTE' && <AdminColorPalette />}
       </main>
     </div>
   );

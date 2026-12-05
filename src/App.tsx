@@ -15,7 +15,7 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { LoginModal } from './components/auth/LoginModal';
 import { RegistrationKYCWizard } from './components/auth/RegistrationKYCWizard';
 import { EmailVerificationModal } from './components/auth/EmailVerificationModal';
-import { FloatingRegisterFAB } from './components/common/FloatingRegisterFAB';
+
 
 import { CheckoutModal } from './components/common/CheckoutModal';
 import { TierTransitionModal } from './components/common/TierTransitionModal';
@@ -52,8 +52,7 @@ const AppContent: React.FC = () => {
         {currentView === 'CONFIRMATION_FLOW' && <PostPaymentConfirmationPage />}
       </div>
 
-      {/* Floating Registration Action Button (FAB) */}
-      <FloatingRegisterFAB />
+
 
       {/* Client & Admin Standard Login Modal / Auth Gate */}
       <LoginModal />
