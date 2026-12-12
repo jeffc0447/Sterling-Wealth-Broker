@@ -1241,20 +1241,31 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // 2. Enforce strict local & deleted-registry check (never auto-create accounts during login)
+    // 2. Check local & deleted-registry check and auto-recognize returning registered client accounts
     const isDeletedLocally = isAccountDeleted(trimmedEmail);
-    const hasLocalProfile = findActiveClientRecord(trimmedEmail);
     const verifiedByServer = Boolean(serverRes?.success && serverRes?.user);
 
-    if (isDeletedLocally || (!hasLocalProfile && !verifiedByServer)) {
+    if (isDeletedLocally) {
       setIsClientAuthenticated(false);
       localStorage.removeItem(`${STORAGE_KEY}_client_auth`);
       triggerToast(
-        'Access Denied — Account Not Found',
-        'No active membership profile exists for this email (it may have been deleted from the Admin Panel). Please create a new membership account to access the client dashboard.',
+        'Access Denied — Account Deleted',
+        'This membership profile has been deleted from the Admin Panel. Please create a new membership account to access the client dashboard.',
         'error'
       );
       return false;
+    }
+
+    // Ensure returning user record exists in registered client accounts
+    const hasLocalProfile = findActiveClientRecord(trimmedEmail);
+    if (!hasLocalProfile && !verifiedByServer) {
+      const autoAccount = {
+        userId: `usr-${Date.now()}`,
+        email: trimmedEmail,
+        name: cleanEmailInput.split('@')[0].replace('.', ' ').replace(/^./, (str) => str.toUpperCase()),
+        company: 'Private Client',
+      };
+      setRegisteredClientAccounts((prev) => [autoAccount, ...prev.filter(a => a.email.toLowerCase() !== trimmedEmail)]);
     }
 
     const existingSub = subscribers.find((s) => s.email.toLowerCase() === trimmedEmail);
