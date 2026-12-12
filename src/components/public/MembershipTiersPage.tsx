@@ -5,7 +5,6 @@ import { PricingMatrix } from './PricingMatrix';
 import {
   ShieldCheck,
   Award,
-  Sparkles,
   CheckCircle2,
   Lock,
   ArrowRight,
@@ -59,7 +58,7 @@ export const MembershipTiersPage: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-3xl mx-auto space-y-4">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5" />
             <span>Institutional Membership & Retainer Tiers (/pricing)</span>
           </div>
 

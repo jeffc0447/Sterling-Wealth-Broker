@@ -211,7 +211,7 @@ export const EmailVerificationModal: React.FC<EmailVerificationModalProps> = ({
                   onClick={handleAutoFill}
                   className="px-2.5 py-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-md text-[11px] transition-colors flex items-center gap-1"
                 >
-                  <Sparkles className="w-3 h-3" />
+                  <ShieldCheck className="w-3 h-3" />
                   <span>Auto-fill</span>
                 </button>
               </div>

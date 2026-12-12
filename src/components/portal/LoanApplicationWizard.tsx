@@ -13,7 +13,7 @@ import {
   FileCheck,
   Building,
   AlertTriangle,
-  Sparkles,
+  ShieldCheck,
   Calendar,
 } from 'lucide-react';
 
@@ -316,7 +316,7 @@ export const LoanApplicationWizard: React.FC = () => {
                         }}
                         className="inline-flex items-center gap-1 text-xs text-amber-300 hover:text-white font-semibold underline pt-1"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <ShieldCheck className="w-3.5 h-3.5" />
                         <span>Upgrade to {recommendedTierForAmount.name} Now</span>
                       </button>
                     </div>

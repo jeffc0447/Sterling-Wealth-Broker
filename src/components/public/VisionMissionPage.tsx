@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ArrowRight,
   ChevronRight,
-  Sparkles,
   Zap,
   Layers,
   Scale,
@@ -139,7 +138,7 @@ export const VisionMissionPage: React.FC = () => {
             {/* The Vision */}
             <div className="p-8 sm:p-10 rounded-3xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-2">
-                <Sparkles className="w-6 h-6" />
+                <ShieldCheck className="w-6 h-6" />
               </div>
               <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">
                 The Vision

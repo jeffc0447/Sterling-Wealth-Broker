@@ -4,10 +4,10 @@ import {
   Lock,
   Mail,
   Shield,
+  ShieldCheck,
   Eye,
   EyeOff,
   ArrowRight,
-  Sparkles,
   User,
   Building2,
   CheckCircle2,
@@ -209,7 +209,7 @@ export const LoginModal: React.FC = () => {
         {/* Context Banner: Displayed when plan is chosen */}
         {pendingTier && (
           <div className="mx-6 mt-4 p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/60 to-slate-900 border border-emerald-500/40 flex items-start gap-3">
-            <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="text-xs">
               <p className="text-emerald-200 font-medium leading-relaxed">
                 Please log in or create an account to complete your subscription to the{' '}

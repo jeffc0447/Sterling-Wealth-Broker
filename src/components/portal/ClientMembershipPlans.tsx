@@ -9,7 +9,6 @@ import {
   Building2,
   DollarSign,
   Clock,
-  Sparkles,
   Award,
   Layers,
   ChevronRight,
@@ -53,7 +52,7 @@ export const ClientMembershipPlans: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold mb-2">
-              <Sparkles className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" />
               <span>Institutional Membership Access</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-bold font-display text-white">

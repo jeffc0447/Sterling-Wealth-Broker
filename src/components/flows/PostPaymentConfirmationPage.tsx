@@ -326,7 +326,7 @@ export const PostPaymentConfirmationPage: React.FC = () => {
 
           {/* Interactive Role Switcher Tip */}
           <div className="text-xs text-slate-400 flex items-center gap-2 bg-slate-900 border border-slate-800 px-3.5 py-2 rounded-lg">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
               Tip: Switch to <strong className="text-slate-200">Admin Workspace</strong> in the top header to manually approve or decline this request!
             </span>

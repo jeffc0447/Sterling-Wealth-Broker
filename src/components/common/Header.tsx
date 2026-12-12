@@ -10,12 +10,10 @@ import {
   LogOut,
   KeyRound,
   CheckCircle2,
-  Sparkles,
   ChevronDown,
   Menu,
   X,
   ArrowRight,
-  Star,
   Coins,
   Briefcase,
   Layers,
@@ -70,7 +68,7 @@ const ABOUT_DROPDOWN_ITEMS: AboutDropdownItem[] = [
     id: 'testimonials',
     label: 'Testimonials',
     subtitle: 'Institutional borrower reviews & Trustpilot 4.9/5',
-    icon: Star,
+    icon: Award,
     page: 'testimonials',
   },
   {
@@ -307,7 +305,7 @@ export const Header: React.FC = () => {
             <span className="hidden md:inline shrink-0">FDIC Partner Bank Routing</span>
             <span className="text-slate-600 hidden lg:inline">·</span>
             <span className="hidden lg:flex items-center gap-1 shrink-0 text-amber-400">
-              <Star className="w-3 h-3 fill-amber-400" />
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
               Trustpilot 4.9/5 · BBB A+ Rating
             </span>
           </div>

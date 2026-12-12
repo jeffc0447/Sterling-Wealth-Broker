@@ -13,7 +13,6 @@ import {
   Mail,
   Award,
   ChevronRight,
-  Sparkles,
   Trash2,
   AlertTriangle,
 } from 'lucide-react';
@@ -366,7 +365,7 @@ export const AdminRegistrationsQueue: React.FC = () => {
             <strong className="text-slate-300">{registrationApplications.length}</strong> applicants
           </span>
           <span className="flex items-center gap-1 text-[11px]">
-            <Sparkles className="w-3 h-3 text-emerald-400" />
+            <ShieldCheck className="w-3 h-3 text-emerald-400" />
             Automatic OCR & Hash Verification enabled
           </span>
         </div>

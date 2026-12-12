@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Palette, Shield, CheckCircle, Copy, Check, Sparkles, Layers } from 'lucide-react';
+import { Palette, Shield, CheckCircle, Copy, Check, Layers } from 'lucide-react';
 import { useBroker } from '../../context/BrokerContext';
 
 interface ColorToken {
@@ -229,7 +229,7 @@ export const AdminColorPalette: React.FC = () => {
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-            <Sparkles className="w-5 h-5" />
+            <Shield className="w-5 h-5" />
           </div>
           <div>
             <h3 className="font-display font-bold text-white text-base">

@@ -89,13 +89,14 @@ export const PublicFooter: React.FC = () => {
         </div>
       </div>
 
+
+
       {/* FOOTER MEMBERSHIP REGISTRATION / SIGN-UP SECTION */}
       <div className="bg-gradient-to-b from-slate-900/90 to-slate-950 border-b border-slate-800/80 py-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="rounded-3xl bg-gradient-to-r from-emerald-950/50 via-slate-900 to-indigo-950/40 border border-emerald-500/30 p-6 sm:p-8 flex flex-col lg:flex-row items-center justify-between gap-6 shadow-2xl">
             <div className="space-y-2 text-center lg:text-left max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
-                <Sparkles className="w-3.5 h-3.5" />
                 <span>Membership Registration Section</span>
               </div>
               <h3 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
