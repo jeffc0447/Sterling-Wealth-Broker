@@ -32,8 +32,9 @@ switch ($action) {
             $stmtAdmin->execute([':email' => $email]);
             $admin = $stmtAdmin->fetch();
 
-            if ($admin && password_verify($password, $admin['password_hash'])) {
-                unset($admin['password_hash']);
+            $adminPass = $admin['password'] ?? ($admin['password_hash'] ?? '');
+            if ($admin && password_verify($password, $adminPass)) {
+                unset($admin['password'], $admin['password_hash']);
                 $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
                 unset($admin['permissions_json']);
                 
@@ -57,11 +58,12 @@ switch ($action) {
         }
 
         // Verify user password
-        if (!password_verify($password, $user['password_hash'])) {
+        $userPass = $user['password'] ?? ($user['password_hash'] ?? '');
+        if (!password_verify($password, $userPass)) {
             sendError('Invalid email or password credentials', 401);
         }
 
-        unset($user['password_hash']);
+        unset($user['password'], $user['password_hash']);
         $user['billingAddress'] = json_decode($user['billing_address_json'] ?? '{}', true);
         unset($user['billing_address_json']);
 
@@ -113,7 +115,7 @@ switch ($action) {
         $userId = preg_match('/^usr-[a-zA-Z0-9_-]{3,40}$/', $requestedUserId)
             ? $requestedUserId
             : 'usr-' . bin2hex(random_bytes(6));
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+        $hashed_password = password_hash($password, PASSWORD_DEFAULT);
         $memberSince = date('Y-m-d');
         $renewalDate = date('Y-m-d', strtotime('+1 year'));
         $assignedTier = $chosenTier !== null ? $chosenTier : 'gold';
@@ -157,7 +159,7 @@ switch ($action) {
             ':email'   => $email,
             ':phone'   => $phone,
             ':company' => $company,
-            ':pass'    => $passwordHash,
+            ':pass'    => $hashed_password,
             ':tier_id' => $assignedTier,
             ':since'   => $memberSince,
             ':renewal' => $renewalDate,

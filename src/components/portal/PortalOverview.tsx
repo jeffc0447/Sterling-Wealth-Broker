@@ -1,30 +1,19 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useBroker } from '../../context/BrokerContext';
 import { ApplicationStatus } from '../../types';
 import { UserDashboardStatusCard } from '../flows/UserDashboardStatusCard';
 import { ClientMembershipPlans } from './ClientMembershipPlans';
-import { EncryptedChat } from './EncryptedChat';
 import { TierLoanDateEngine } from './TierLoanDateEngine';
 import {
   ShieldAlert,
   ArrowUpRight,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
   FileText,
-  Send,
   Building,
   PlusCircle,
-  FolderLock,
   MessageSquare,
-  MessageSquareLock,
-  Bot,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
 
 export const PortalOverview: React.FC = () => {
-  const [isChatOpen, setIsChatOpen] = useState(true);
   const {
     currentUser,
     tiers,
@@ -32,7 +21,6 @@ export const PortalOverview: React.FC = () => {
     documents,
     setPortalTab,
     setCurrentView,
-    supportConfig,
   } = useBroker();
 
   const currentTier = currentUser.membershipTierId
@@ -212,70 +200,7 @@ export const PortalOverview: React.FC = () => {
 
       </div>
 
-      {/* Encrypted Broker Chat Session on Client Dashboard */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
-                Live Client Session
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="text-xs text-emerald-400 flex items-center gap-1.5 font-mono">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>AI Robot & Underwriter Active</span>
-              </span>
-            </div>
-            <h3 className="font-display text-lg font-bold text-white mt-1 flex items-center gap-2">
-              <MessageSquareLock className="w-5 h-5 text-emerald-400" />
-              <span>Encrypted Broker Chat Session</span>
-            </h3>
-            <p className="text-xs text-slate-400 max-w-2xl">
-              Chat directly with your assigned broker and underwriting desk. Automated AI Robot triage handles preliminary questions; after 3–5 questions, inquiries automatically transition to your assigned Customer Care Specialist ({supportConfig.agentName || 'Jeffery Dean'} — {supportConfig.agentEmail || 'jeffery@accountant.com'} and {supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com'}) for further assistance.
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setIsChatOpen(!isChatOpen)}
-              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {isChatOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              <span>{isChatOpen ? 'Minimize Chat' : 'Open Live Chat'}</span>
-            </button>
-            <button
-              onClick={() => setPortalTab('MESSAGES')}
-              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <span>Full Chat Tab</span>
-              <ArrowUpRight className="w-3.5 h-3.5 text-emerald-400" />
-            </button>
-          </div>
-        </div>
-
-        {/* Embedded Live Encrypted Chat Session or Collapsed Preview */}
-        {isChatOpen ? (
-          <EncryptedChat embedded={true} />
-        ) : (
-          <div className="p-4 bg-slate-950/70 border border-slate-800/80 rounded-xl flex items-center justify-between text-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
-                <Bot className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="font-semibold text-white block">Automated AI Robot Desk Standby</span>
-                <span className="text-[11px] text-slate-400">Underwriting assistant active. Click to chat or inquire about terms.</span>
-              </div>
-            </div>
-            <button
-              onClick={() => setIsChatOpen(true)}
-              className="px-3 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-semibold transition cursor-pointer"
-            >
-              Resume Chat
-            </button>
-          </div>
-        )}
-      </div>
 
       {/* Tier-Based Loan Date Calculation Engine */}
       <TierLoanDateEngine />
