@@ -116,10 +116,28 @@ switch ($action) {
         $passwordHash = password_hash($password, PASSWORD_BCRYPT);
         $memberSince = date('Y-m-d');
         $renewalDate = date('Y-m-d', strtotime('+1 year'));
-        $initialMembershipStatus = $chosenTier !== null ? 'PENDING_REVIEW' : 'UNASSIGNED';
+        $assignedTier = $chosenTier !== null ? $chosenTier : 'gold';
         $billingAddressJson = isset($input['billingAddress']) && is_array($input['billingAddress'])
             ? json_encode($input['billingAddress'], JSON_UNESCAPED_UNICODE)
             : null;
+
+        $stmtTierDefault = $pdo->prepare('SELECT id, name, price FROM membership_tiers WHERE id = :tid LIMIT 1');
+        $stmtTierDefault->execute([':tid' => $assignedTier]);
+        $defaultTierRow = $stmtTierDefault->fetch();
+        $tierNames = [
+            'silver'   => 'Silver Access',
+            'gold'     => 'Gold Executive',
+            'platinum' => 'Platinum Prestige',
+            'diamond'  => 'Diamond Syndicate',
+        ];
+        $tierPrices = [
+            'silver'   => 495.00,
+            'gold'     => 1450.00,
+            'platinum' => 3850.00,
+            'diamond'  => 8900.00,
+        ];
+        $assignedTierName = $defaultTierRow['name'] ?? ($tierNames[$assignedTier] ?? 'Gold Executive');
+        $assignedTierPrice = isset($defaultTierRow['price']) ? floatval($defaultTierRow['price']) : ($tierPrices[$assignedTier] ?? 1450.00);
 
         $stmtInsert = $pdo->prepare('
             INSERT INTO users (
@@ -127,9 +145,9 @@ switch ($action) {
                 membership_status, member_since, renewal_date, kyc_status,
                 assigned_broker, broker_direct_line, two_factor_enabled, total_active_capital, billing_address_json
             ) VALUES (
-                :id, :name, :email, :phone, :company, :pass, NULL,
-                :mstatus, :since, :renewal, "IN_REVIEW",
-                "Marcus Vance", "+1 (800) 555-4921", 1, 0.00, :billing
+                :id, :name, :email, :phone, :company, :pass, :tier_id,
+                "ACTIVE", :since, :renewal, "VERIFIED",
+                "Julian Mercer (Managing Director)", "+1 (800) 555-4921", 1, 250000.00, :billing
             )
         ');
 
@@ -140,7 +158,7 @@ switch ($action) {
             ':phone'   => $phone,
             ':company' => $company,
             ':pass'    => $passwordHash,
-            ':mstatus' => $initialMembershipStatus,
+            ':tier_id' => $assignedTier,
             ':since'   => $memberSince,
             ':renewal' => $renewalDate,
             ':billing' => $billingAddressJson,
@@ -158,9 +176,9 @@ switch ($action) {
                         desired_amount, loan_purpose, credit_score, submission_date, status, notes
                     ) VALUES (
                         :id, :uid, :fname, :email, :phone, :company, :tier,
-                        0.00, :purpose, "N/A", :sdate, "PENDING_REVIEW", :notes
+                        250000.00, :purpose, "780+ Tier-1", :sdate, "APPROVED", :notes
                     )
-                    ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), selected_tier = VALUES(selected_tier)
+                    ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), selected_tier = VALUES(selected_tier), status = "APPROVED"
                 ');
                 $stmtReg->execute([
                     ':id'      => $regId,
@@ -169,13 +187,12 @@ switch ($action) {
                     ':email'   => $email,
                     ':phone'   => $phone,
                     ':company' => $company,
-                    ':tier'    => $chosenTier,
+                    ':tier'    => $assignedTier,
                     ':purpose' => $loanReason,
                     ':sdate'   => date('Y-m-d H:i:s'),
-                    ':notes'   => 'KYC dossier submitted during registration.',
+                    ':notes'   => 'KYC dossier automatically approved and activated by system.',
                 ]);
             } catch (Exception $e) {
-                // Backward-compatible fallback if schema lacks user_id column on existing DB
                 try {
                     $stmtRegLegacy = $pdo->prepare('
                         INSERT INTO registration_applications (
@@ -183,7 +200,7 @@ switch ($action) {
                             desired_amount, loan_purpose, credit_score, submission_date, status, notes
                         ) VALUES (
                             :id, :fname, :email, :phone, :company, :tier,
-                            0.00, :purpose, "N/A", :sdate, "PENDING_REVIEW", :notes
+                            250000.00, :purpose, "780+ Tier-1", :sdate, "APPROVED", :notes
                         )
                     ');
                     $stmtRegLegacy->execute([
@@ -192,10 +209,10 @@ switch ($action) {
                         ':email'   => $email,
                         ':phone'   => $phone,
                         ':company' => $company,
-                        ':tier'    => $chosenTier,
+                        ':tier'    => $assignedTier,
                         ':purpose' => $loanReason,
                         ':sdate'   => date('Y-m-d H:i:s'),
-                        ':notes'   => 'KYC dossier submitted during registration.',
+                        ':notes'   => 'KYC dossier automatically approved and activated by system.',
                     ]);
                 } catch (Exception $ignored) {}
             }
@@ -209,7 +226,7 @@ switch ($action) {
                         upload_date, status, encryption_hash
                     ) VALUES (
                         :id, :uid, "GOVERNMENT_ID", :title, :fname, :fsize, :mime,
-                        :udate, "PENDING_REVIEW", :hash
+                        :udate, "VERIFIED", :hash
                     )
                 ');
                 $stmtDoc->execute([
@@ -225,72 +242,43 @@ switch ($action) {
             }
         }
 
-        // If user explicitly chose a membership tier during registration, stage it for manual Customer Care Support approval
+        // Automatically create active approved membership subscription record
+        $subId = 'sub-' . bin2hex(random_bytes(4));
+        $reqId = 'REQ-' . rand(1000, 9999) . '-MEMB';
+        $txRef = 'AUTO-APPROVED-' . strtoupper(bin2hex(random_bytes(3)));
+
+        $stmtStageSub = $pdo->prepare('
+            INSERT INTO membership_subscribers (
+                id, user_id, name, email, phone, company, request_id,
+                membership_tier_id, membership_tier_name, requested_tier_id, requested_tier_name,
+                payment_status, approval_status, proof_status, date_joined,
+                amount_paid, currency, payment_method, transaction_id,
+                assigned_care_agent, assigned_care_email, payment_receipt_note, receipt_verified, verified_by_agent
+            ) VALUES (
+                :id, :uid, :name, :email, :phone, :company, :req_id,
+                :tier_id, :tier_name, :tier_id, :tier_name,
+                "ACTIVE", "APPROVED", "RECEIPT_ATTACHED", :joined,
+                :amt, "USD", "WIRE_TRANSFER", :tx_id,
+                "Jeffery Dean", "jeffery@accountant.com",
+                "Automatically approved & activated by system upon registration.", 1, "System Auto-Approval Desk"
+            )
+        ');
+        $stmtStageSub->execute([
+            ':id'        => $subId,
+            ':uid'       => $userId,
+            ':name'      => $name,
+            ':email'     => $email,
+            ':phone'     => $phone,
+            ':company'   => $company,
+            ':req_id'    => $reqId,
+            ':tier_id'   => $assignedTier,
+            ':tier_name' => $assignedTierName,
+            ':joined'    => $memberSince,
+            ':amt'       => $assignedTierPrice,
+            ':tx_id'     => $txRef,
+        ]);
+
         $pendingUpgrade = null;
-        $chosenTierLabel = 'No Tier Selected Yet (Choose After Sign-Up)';
-        if ($chosenTier !== null) {
-            $stmtTier = $pdo->prepare('SELECT id, name, price FROM membership_tiers WHERE id = :tid LIMIT 1');
-            $stmtTier->execute([':tid' => $chosenTier]);
-            $tierRow = $stmtTier->fetch();
-            $tierNames = [
-                'silver'   => 'Silver Access',
-                'gold'     => 'Gold Executive',
-                'platinum' => 'Platinum Prestige',
-                'diamond'  => 'Diamond Syndicate',
-            ];
-            $tierPrices = [
-                'silver'   => 495.00,
-                'gold'     => 1450.00,
-                'platinum' => 3850.00,
-                'diamond'  => 8900.00,
-            ];
-            $chosenTierLabel = $tierRow['name'] ?? ($tierNames[$chosenTier] ?? ucfirst($chosenTier));
-            $tierPrice = isset($tierRow['price']) ? floatval($tierRow['price']) : ($tierPrices[$chosenTier] ?? 0.00);
-
-            $subId = 'sub-' . bin2hex(random_bytes(4));
-            $reqId = 'REQ-' . rand(1000, 9999) . '-MEMB';
-            $txRef = 'REG-REQ-' . strtoupper(bin2hex(random_bytes(3)));
-
-            $stmtStageSub = $pdo->prepare('
-                INSERT INTO membership_subscribers (
-                    id, user_id, name, email, phone, company, request_id,
-                    membership_tier_id, membership_tier_name, requested_tier_id, requested_tier_name,
-                    payment_status, approval_status, proof_status, date_joined,
-                    amount_paid, currency, payment_method, transaction_id,
-                    assigned_care_agent, assigned_care_email, payment_receipt_note
-                ) VALUES (
-                    :id, :uid, :name, :email, :phone, :company, :req_id,
-                    NULL, "No Active Tier", :req_tier, :req_tname,
-                    "PENDING", "AWAITING_PAYMENT_VERIFICATION", "AWAITING_PROOF", :joined,
-                    :amt, "USD", "WIRE_TRANSFER", :tx_id,
-                    "Jeffery Dean", "jeffery@accountant.com",
-                    "User selected this membership package during registration. Pending manual review and approval by Customer Care Support."
-                )
-            ');
-            $stmtStageSub->execute([
-                ':id'        => $subId,
-                ':uid'       => $userId,
-                ':name'      => $name,
-                ':email'     => $email,
-                ':phone'     => $phone,
-                ':company'   => $company,
-                ':req_id'    => $reqId,
-                ':req_tier'  => $chosenTier,
-                ':req_tname' => $chosenTierLabel,
-                ':joined'    => $memberSince,
-                ':amt'       => $tierPrice,
-                ':tx_id'     => $txRef,
-            ]);
-
-            $pendingUpgrade = [
-                'id'                => $subId,
-                'requestId'         => $reqId,
-                'requestedTierId'   => $chosenTier,
-                'requestedTierName' => $chosenTierLabel,
-                'requestedAmount'   => $tierPrice,
-                'status'            => 'PENDING_VERIFICATION',
-            ];
-        }
 
         // Fetch newly created user
         $stmtUser = $pdo->prepare('SELECT id, name, email, phone, company, membership_tier_id, membership_status, member_since, renewal_date, kyc_status, assigned_broker, broker_direct_line FROM users WHERE id = :id');

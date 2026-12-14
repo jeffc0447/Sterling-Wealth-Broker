@@ -1444,45 +1444,46 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       : null;
 
-    if (selectedTierObj) {
-      const nextYear = new Date(now);
-      nextYear.setFullYear(now.getFullYear() + 1);
-      const pendingSub: MembershipSubscriber = {
-        id: `sub-${userId}`,
-        userId,
-        name: name.trim() || 'New Member',
-        email: cleanEmail || 'member@sterlingwealthbroker.com',
-        company: company?.trim() || 'Private Client',
-        requestId: reqId,
-        membershipTierId: null,
-        membershipTierName: 'No Active Tier',
-        requestedTierId: selectedTierObj.id,
-        requestedTierName: selectedTierObj.name,
-        paymentStatus: 'PENDING',
-        approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
-        proofStatus: 'AWAITING_PROOF',
-        dateJoined: dateFormatted,
-        amountPaid: selectedTierObj.price,
-        currency: 'USD',
-        paymentMethod: 'WIRE_TRANSFER',
-        transactionId: reqId,
-        billingAddress: currentUser.billingAddress || {
-          streetAddress: 'Pending Address Verification',
-          city: 'New York',
-          state: 'NY',
-          zipCode: '10001',
-          country: 'United States',
-        },
-        lastRenewalDate: dateFormatted,
-        nextBillingDate: nextYear.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        assignedBroker: 'Sterling Desk Underwriting',
-        assignedCareAgent: supportConfig.agentName,
-        assignedCareEmail: supportConfig.agentEmail,
-        receiptVerified: false,
-        paymentReceiptNote: `User chose ${selectedTierObj.name} during account registration. Awaiting manual Customer Care Support review & approval in Admin Panel.`,
-      };
-      setSubscribers((prev) => [pendingSub, ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower)]);
-    }
+    const activeTier = selectedTierObj || tiers.find((t) => t.id === 'gold') || tiers[0];
+    const nextYear = new Date(now);
+    nextYear.setFullYear(now.getFullYear() + 1);
+
+    const activeSub: MembershipSubscriber = {
+      id: `sub-${userId}`,
+      userId,
+      name: name.trim() || 'New Member',
+      email: cleanEmail || 'member@sterlingwealthbroker.com',
+      company: company?.trim() || 'Private Client',
+      requestId: reqId,
+      membershipTierId: activeTier.id,
+      membershipTierName: activeTier.name,
+      requestedTierId: activeTier.id,
+      requestedTierName: activeTier.name,
+      paymentStatus: 'ACTIVE',
+      approvalStatus: 'APPROVED',
+      proofStatus: 'RECEIPT_ATTACHED',
+      dateJoined: dateFormatted,
+      amountPaid: activeTier.price,
+      currency: 'USD',
+      paymentMethod: 'WIRE_TRANSFER',
+      transactionId: reqId,
+      billingAddress: currentUser.billingAddress || {
+        streetAddress: 'Verified Address',
+        city: 'New York',
+        state: 'NY',
+        zipCode: '10001',
+        country: 'United States',
+      },
+      lastRenewalDate: dateFormatted,
+      nextBillingDate: nextYear.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+      assignedBroker: activeTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
+      assignedCareAgent: supportConfig.agentName,
+      assignedCareEmail: supportConfig.agentEmail,
+      receiptVerified: true,
+      verifiedByAgent: 'System Auto-Approval Desk',
+      paymentReceiptNote: `Automatically approved and activated by system upon registration.`,
+    };
+    setSubscribers((prev) => [activeSub, ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower)]);
 
     const updatedUser: UserProfile = {
       ...UNAUTHENTICATED_CLIENT_USER,
@@ -1490,12 +1491,15 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       name: name.trim() || 'New Member',
       email: cleanEmail || 'member@sterlingwealthbroker.com',
       company: company?.trim() || 'Private Client',
-      membershipTierId: null,
-      membershipStatus: selectedTierObj ? 'PENDING_REVIEW' : 'UNASSIGNED',
-      kycStatus: 'IN_REVIEW',
+      membershipTierId: activeTier.id,
+      membershipStatus: 'ACTIVE',
+      kycStatus: 'VERIFIED',
       memberSince: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+      renewalDate: nextYear.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
       twoFactorEnabled: true,
-      pendingUpgrade: pendingUpgradePayload,
+      totalActiveCapital: activeTier.maxLoanLimit || 250000,
+      assignedBroker: activeTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
+      pendingUpgrade: null,
     };
     setCurrentUser(updatedUser);
     localStorage.setItem(`${STORAGE_KEY}_user`, JSON.stringify(updatedUser));
@@ -2230,15 +2234,17 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ? tiers.find((t) => t.id === data.selectedTierId) || null
       : null;
 
+    const activeTier = chosenTier || tiers.find((t) => t.id === 'gold') || tiers[0];
+
     const newApp: RegistrationApplication = {
       ...data,
-      selectedTierId: chosenTier ? chosenTier.id : null,
-      selectedTierName: chosenTier ? chosenTier.name : 'Choose Later (After Sign-Up)',
+      selectedTierId: activeTier.id,
+      selectedTierName: activeTier.name,
       id: regId,
-      status: 'PENDING',
+      status: 'APPROVED',
       submittedAt: dateFormatted,
       otpCode: initialOtp,
-      emailVerified: false,
+      emailVerified: true,
     };
 
     const fullApplicantName = `${data.fullName.firstName} ${data.fullName.lastName}`.trim();
@@ -2259,7 +2265,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     setRegistrationApplications((prev) => [newApp, ...prev.filter((a) => a.id !== regId)]);
 
-    // Also add submitted KYC document to vault documents linked to this userId
+    // Also add submitted KYC document as VERIFIED linked to this userId
     if (data.kycDocument) {
       const kycVaultDoc: VaultDocument = {
         id: `doc-kyc-${Date.now().toString().slice(-6)}`,
@@ -2270,57 +2276,55 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fileSize: data.kycDocument.fileSize,
         mimeType: data.kycDocument.mimeType,
         uploadDate: now.toISOString().slice(0, 10),
-        status: 'PENDING_REVIEW',
+        status: 'VERIFIED',
         encryptionHash: data.kycDocument.hash,
       };
       setDocuments((prev) => [kycVaultDoc, ...prev]);
     }
 
-    // If user chose a membership tier package during registration, stage it as PENDING for manual Customer Care Support review in Admin Panel (never auto-activated)
-    if (chosenTier) {
-      const nextYear = new Date(now);
-      nextYear.setFullYear(now.getFullYear() + 1);
-      const shortDate = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      const reqId = `REQ-${Math.floor(1000 + Math.random() * 9000)}-MEMB`;
-      const stagedSubscriber: MembershipSubscriber = {
-        id: `sub-${data.userId}`,
-        userId: data.userId,
-        name: fullApplicantName || data.username,
-        email: data.email,
-        company: data.employment?.jobTitle || 'Private Member',
-        requestId: reqId,
-        membershipTierId: null,
-        membershipTierName: 'No Active Tier',
-        requestedTierId: chosenTier.id,
-        requestedTierName: chosenTier.name,
-        paymentStatus: 'PENDING',
-        approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
-        proofStatus: 'AWAITING_PROOF',
-        dateJoined: shortDate,
-        amountPaid: chosenTier.price,
-        currency: 'USD',
-        paymentMethod: 'WIRE_TRANSFER',
-        transactionId: reqId,
-        billingAddress: {
-          streetAddress: data.residentialAddress.streetAddress,
-          city: data.residentialAddress.city,
-          state: data.residentialAddress.state,
-          zipCode: data.residentialAddress.zipCode,
-          country: data.residentialAddress.country,
-        },
-        lastRenewalDate: shortDate,
-        nextBillingDate: nextYear.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        assignedBroker: chosenTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
-        assignedCareAgent: supportConfig.agentName,
-        assignedCareEmail: supportConfig.agentEmail,
-        receiptVerified: false,
-        paymentReceiptNote: `Chosen during registration (${regId}) — awaiting manual Customer Care Support review & approval in Admin Panel.`,
-      };
-      setSubscribers((prev) => [
-        stagedSubscriber,
-        ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower),
-      ]);
-    }
+    const nextYear = new Date(now);
+    nextYear.setFullYear(now.getFullYear() + 1);
+    const shortDate = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const reqId = `REQ-${Math.floor(1000 + Math.random() * 9000)}-MEMB`;
+    const activeSubscriber: MembershipSubscriber = {
+      id: `sub-${data.userId}`,
+      userId: data.userId,
+      name: fullApplicantName || data.username,
+      email: data.email,
+      company: data.employment?.jobTitle || 'Private Member',
+      requestId: reqId,
+      membershipTierId: activeTier.id,
+      membershipTierName: activeTier.name,
+      requestedTierId: activeTier.id,
+      requestedTierName: activeTier.name,
+      paymentStatus: 'ACTIVE',
+      approvalStatus: 'APPROVED',
+      proofStatus: 'RECEIPT_ATTACHED',
+      dateJoined: shortDate,
+      amountPaid: activeTier.price,
+      currency: 'USD',
+      paymentMethod: 'WIRE_TRANSFER',
+      transactionId: reqId,
+      billingAddress: {
+        streetAddress: data.residentialAddress.streetAddress,
+        city: data.residentialAddress.city,
+        state: data.residentialAddress.state,
+        zipCode: data.residentialAddress.zipCode,
+        country: data.residentialAddress.country,
+      },
+      lastRenewalDate: shortDate,
+      nextBillingDate: nextYear.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+      assignedBroker: activeTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
+      assignedCareAgent: supportConfig.agentName,
+      assignedCareEmail: supportConfig.agentEmail,
+      receiptVerified: true,
+      verifiedByAgent: 'System Auto-Approval Desk',
+      paymentReceiptNote: `Automatically approved and activated by system upon registration.`,
+    };
+    setSubscribers((prev) => [
+      activeSubscriber,
+      ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower),
+    ]);
 
     // Sync registration & KYC dossier to PHP/MySQL server immediately
     phpApi
