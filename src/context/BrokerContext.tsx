@@ -777,6 +777,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateHomepageCMS = (content: HomepageCMSContent) => {
     setHomepageCMS(content);
     localStorage.setItem(`${STORAGE_KEY}_homepage_cms`, JSON.stringify(content));
+    phpApi.saveConfig({ homepageCMS: content, supportConfig, siteBranding } as unknown as Record<string, unknown>).catch(() => {});
     triggerToast('CMS Updated', 'Homepage copy published live across all sections.', 'success');
   };
 
@@ -848,6 +849,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSiteBranding(cleanBranding);
     try {
       localStorage.setItem(`${STORAGE_KEY}_site_branding`, JSON.stringify(cleanBranding));
+      phpApi.saveConfig({ siteBranding: cleanBranding, homepageCMS, supportConfig } as unknown as Record<string, unknown>).catch(() => {});
     } catch {
       // ignore quota error
     }
@@ -1926,6 +1928,72 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_client_accounts`, JSON.stringify(registeredClientAccounts));
   }, [registeredClientAccounts]);
+
+  // Broadcast Channel & Storage Event Cross-Device / Cross-Tab Synchronization
+  useEffect(() => {
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel('sterling_wealth_broker_sync');
+      channel.onmessage = (event) => {
+        const { type, payload } = event.data || {};
+        if (type === 'STATE_UPDATE' && payload) {
+          if (payload.tiers) setTiers(payload.tiers);
+          if (payload.subscribers) setSubscribers(payload.subscribers);
+          if (payload.homepageCMS) setHomepageCMS(payload.homepageCMS);
+          if (payload.siteBranding) setSiteBranding(payload.siteBranding);
+          if (payload.supportConfig) setSupportConfig(payload.supportConfig);
+          if (payload.registrationApplications) setRegistrationApplications(payload.registrationApplications);
+          if (payload.applications) setApplications(payload.applications);
+          if (payload.documents) setDocuments(payload.documents);
+        }
+      };
+    } catch {
+      // ignore
+    }
+
+    const handleStorageChange = (e: StorageEvent) => {
+      if (!e.key || !e.newValue) return;
+      try {
+        if (e.key === `${STORAGE_KEY}_tiers`) setTiers(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_subscribers`) setSubscribers(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_homepage_cms`) setHomepageCMS(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_site_branding`) setSiteBranding(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_support_config`) setSupportConfig(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_registrations`) setRegistrationApplications(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_apps`) setApplications(JSON.parse(e.newValue));
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => {
+      if (channel) channel.close();
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_KEY}_homepage_cms`, JSON.stringify(homepageCMS));
+    try {
+      const channel = new BroadcastChannel('sterling_wealth_broker_sync');
+      channel.postMessage({ type: 'STATE_UPDATE', payload: { homepageCMS } });
+      channel.close();
+    } catch {
+      // ignore
+    }
+  }, [homepageCMS]);
+
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_KEY}_site_branding`, JSON.stringify(siteBranding));
+    try {
+      const channel = new BroadcastChannel('sterling_wealth_broker_sync');
+      channel.postMessage({ type: 'STATE_UPDATE', payload: { siteBranding } });
+      channel.close();
+    } catch {
+      // ignore
+    }
+  }, [siteBranding]);
 
   // Continuous Client Session Guard: revoke access immediately if profile was deleted locally or across tabs
   useEffect(() => {
@@ -3505,7 +3573,33 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateSupportConfig = (newConfig: SupportAndCryptoConfig) => {
     setSupportConfig(newConfig);
+    phpApi.saveConfig(newConfig as unknown as Record<string, unknown>).catch(() => {});
   };
+
+  // Sync server configuration on mount and background poll for cross-device (phone/laptop) updates
+  useEffect(() => {
+    const fetchServerConfig = async () => {
+      try {
+        const res = await phpApi.getConfig();
+        if (res && res.config) {
+          if (res.config.supportConfig) {
+            setSupportConfig((prev) => ({ ...prev, ...res.config.supportConfig }));
+          }
+          if (res.config.homepageCMS) {
+            setHomepageCMS(res.config.homepageCMS);
+          }
+          if (res.config.siteBranding) {
+            setSiteBranding((prev) => ({ ...prev, ...res.config.siteBranding }));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    fetchServerConfig();
+    const interval = setInterval(fetchServerConfig, 8000);
+    return () => clearInterval(interval);
+  }, []);
 
   const openLoanWizardWithInstrument = (instrumentId?: string, amount?: number) => {
     if (instrumentId) setPreselectedInstrumentId(instrumentId);

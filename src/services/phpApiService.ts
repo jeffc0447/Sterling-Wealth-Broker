@@ -346,6 +346,20 @@ export const phpApi = {
     }
   },
 
+  // Get Support Config & System Settings from Server
+  getConfig: async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin.php?action=get_config`, {
+        headers: { 'Accept': 'application/json' },
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
   // Save Support Config & Regional Desks
   saveConfig: async (config: Record<string, unknown>) => {
     try {
