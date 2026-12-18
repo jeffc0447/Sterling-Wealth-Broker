@@ -433,8 +433,11 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return true;
       }
-      // Reachable backend explicitly rejected non-admin or wrong credentials
-      return false;
+      // If backend explicitly rejected credentials (401/403) or logged in a non-admin client (200 without isAdmin), deny access
+      if (!serverRes.statusCode || serverRes.statusCode < 500) {
+        return false;
+      }
+      // If server returned 5xx (e.g. database not initialized yet), fall through to local/preview check for assigned root credentials
     }
 
     // Preview fallback when PHP backend is not running locally

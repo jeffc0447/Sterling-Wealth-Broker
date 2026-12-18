@@ -23,23 +23,21 @@ switch ($action) {
             sendError('Email and password are required', 400);
         }
 
-        // Query user by email
-        $stmt = $pdo->prepare('SELECT * FROM users WHERE email = :email LIMIT 1');
-        $stmt->execute([':email' => $email]);
-        $user = $stmt->fetch();
+        // 1. Check admins table first (case-insensitive) so admin logins are never shadowed by client user rows
+        $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+        $stmtAdmin->execute([':email' => $email]);
+        $admin = $stmtAdmin->fetch();
 
-        if (!$user) {
-            // Check admins table
-            $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE email = :email LIMIT 1');
-            $stmtAdmin->execute([':email' => $email]);
-            $admin = $stmtAdmin->fetch();
+        if ($admin) {
+            $adminPass = !empty($admin['password_hash'])
+                ? (string)$admin['password_hash']
+                : (string)($admin['password'] ?? '');
 
-            $adminPass = $admin['password'] ?? ($admin['password_hash'] ?? '');
-            if ($admin && password_verify($password, $adminPass)) {
+            if ($adminPass !== '' && password_verify($password, $adminPass)) {
                 unset($admin['password'], $admin['password_hash']);
                 $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
                 unset($admin['permissions_json']);
-                
+
                 $token = createSignedToken([
                     'id'      => $admin['id'],
                     'email'   => $admin['email'],
@@ -56,6 +54,15 @@ switch ($action) {
                 ]);
             }
 
+            sendError('Invalid administrator email or password credentials.', 401);
+        }
+
+        // 2. Query client user by email (case-insensitive)
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+        $stmt->execute([':email' => $email]);
+        $user = $stmt->fetch();
+
+        if (!$user) {
             sendError('Account not found or has been deleted. Please create a new membership account.', 401, ['deleted' => true]);
         }
 

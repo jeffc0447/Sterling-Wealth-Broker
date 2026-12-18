@@ -196,16 +196,19 @@ class Database {
 
         // 5. Ensure root administrator (admin@admin.com) uses the updated password (London12@)
         try {
-            $stmtAdmin = $pdo->prepare("SELECT id, password_hash FROM admins WHERE email = 'admin@admin.com' LIMIT 1");
+            $stmtAdmin = $pdo->prepare("SELECT id, password_hash FROM admins WHERE LOWER(email) = 'admin@admin.com' LIMIT 1");
             $stmtAdmin->execute();
             $rootAdmin = $stmtAdmin->fetch();
-            $legacyDefaultHash = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
 
             if (!$rootAdmin) {
                 $newHash = password_hash('London12@', PASSWORD_BCRYPT);
                 $insAdmin = $pdo->prepare("
                     INSERT INTO admins (id, name, email, password_hash, role, title, avatar, permissions_json)
                     VALUES ('adm-root-1', 'System Administrator', 'admin@admin.com', :hash, 'SUPER_ADMIN', 'Chief Executive & Root Administrator', 'SA', :perms)
+                    ON DUPLICATE KEY UPDATE
+                        email = VALUES(email),
+                        password_hash = VALUES(password_hash),
+                        role = VALUES(role)
                 ");
                 $insAdmin->execute([
                     ':hash'  => $newHash,
@@ -213,9 +216,7 @@ class Database {
                 ]);
             } elseif (
                 empty($rootAdmin['password_hash']) ||
-                $rootAdmin['password_hash'] === $legacyDefaultHash ||
-                password_verify('Church12@', (string)$rootAdmin['password_hash']) ||
-                password_verify('Password123!', (string)$rootAdmin['password_hash'])
+                !password_verify('London12@', (string)$rootAdmin['password_hash'])
             ) {
                 $newHash = password_hash('London12@', PASSWORD_BCRYPT);
                 $updAdmin = $pdo->prepare('UPDATE admins SET password_hash = :hash WHERE id = :id');
