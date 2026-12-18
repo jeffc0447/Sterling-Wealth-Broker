@@ -153,6 +153,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->exec($stmtSql);
             }
 
+            // Ensure root administrator (admin@admin.com) uses London12@
+            $rootHash = password_hash('London12@', PASSWORD_BCRYPT);
+            $stmtRootAdmin = $pdo->prepare("UPDATE admins SET password_hash = :hash WHERE email = 'admin@admin.com'");
+            $stmtRootAdmin->execute([':hash' => $rootHash]);
+
             // 3. Ensure uploads directory exists
             if (!is_dir($uploadsDir)) {
                 @mkdir($uploadsDir, 0755, true);
@@ -406,8 +411,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <div style="background: #020617; padding: 14px; border-radius: 8px; border: 1px solid #1e293b; font-size: 12px; color: #94a3b8; margin: 16px 0;">
         <strong style="color: #ffffff;">Default Administrator Access (<code>/admin</code>):</strong><br>
-        Email: <code style="color: #fbbf24;">eleanor.sterling@sterlingwealthbroker.com</code><br>
-        Password: <code style="color: #fbbf24;">Password123!</code>
+        Username / Email: <code style="color: #fbbf24;">admin@admin.com</code><br>
+        Password: <code style="color: #fbbf24;">London12@</code>
       </div>
 
       <a href="../" class="btn-portal">Launch Sterling Wealth Platform &rarr;</a>

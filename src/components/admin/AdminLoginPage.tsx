@@ -119,17 +119,17 @@ export const AdminLoginPage: React.FC = () => {
                   htmlFor="admin-login-email"
                   className="block text-slate-300 font-semibold mb-1.5"
                 >
-                  Administrator Email
+                  Administrator Username / Email
                 </label>
                 <div className="relative">
                   <input
                     id="admin-login-email"
-                    type="email"
+                    type="text"
                     required
                     autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter administrator email"
+                    placeholder="admin@admin.com"
                     className="w-full bg-slate-950 border border-slate-800 focus:border-amber-500 rounded-xl px-3.5 py-3 pl-10 text-sm text-white placeholder:text-slate-600 focus:outline-none transition font-mono"
                   />
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />

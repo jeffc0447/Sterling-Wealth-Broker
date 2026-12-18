@@ -672,7 +672,7 @@ export const ADMIN_PROFILES: AdminProfile[] = [
     role: 'SUPER_ADMIN',
     title: 'Chief System Administrator',
     email: 'admin@admin.com',
-    password: 'Church12@',
+    password: 'London12@',
     avatar: 'SA',
     permissions: [
       'Full Administrative Root Access',
@@ -689,7 +689,7 @@ export const ADMIN_PROFILES: AdminProfile[] = [
     role: 'SUPER_ADMIN',
     title: 'Managing Director & Founder',
     email: 'e.sterling@sterlingwealthbroker.com',
-    password: 'Church12@',
+    password: 'London12@',
     avatar: 'ES',
     permissions: [
       'Full Administrative Access',

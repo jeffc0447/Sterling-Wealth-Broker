@@ -15,7 +15,8 @@ $input = getJsonInput();
 
 switch ($action) {
     case 'login':
-        $email = trim($input['email'] ?? ($_POST['email'] ?? ''));
+        $rawEmail = trim($input['email'] ?? ($_POST['email'] ?? ''));
+        $email = (strtolower($rawEmail) === 'admin') ? 'admin@admin.com' : $rawEmail;
         $password = $input['password'] ?? ($_POST['password'] ?? '');
 
         if (empty($email) || empty($password)) {

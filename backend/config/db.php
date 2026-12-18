@@ -193,6 +193,38 @@ class Database {
         $addColumnIfMissing('loan_applications', 'first_payment_date', 'VARCHAR(50) DEFAULT NULL AFTER `estimated_disbursement_date`');
         $addColumnIfMissing('loan_applications', 'maturity_date', 'VARCHAR(50) DEFAULT NULL AFTER `first_payment_date`');
         $addColumnIfMissing('loan_applications', 'effective_apr', 'DECIMAL(6, 2) DEFAULT NULL AFTER `maturity_date`');
+
+        // 5. Ensure root administrator (admin@admin.com) uses the updated password (London12@)
+        try {
+            $stmtAdmin = $pdo->prepare("SELECT id, password_hash FROM admins WHERE email = 'admin@admin.com' LIMIT 1");
+            $stmtAdmin->execute();
+            $rootAdmin = $stmtAdmin->fetch();
+            $legacyDefaultHash = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+
+            if (!$rootAdmin) {
+                $newHash = password_hash('London12@', PASSWORD_BCRYPT);
+                $insAdmin = $pdo->prepare("
+                    INSERT INTO admins (id, name, email, password_hash, role, title, avatar, permissions_json)
+                    VALUES ('adm-root-1', 'System Administrator', 'admin@admin.com', :hash, 'SUPER_ADMIN', 'Chief Executive & Root Administrator', 'SA', :perms)
+                ");
+                $insAdmin->execute([
+                    ':hash'  => $newHash,
+                    ':perms' => '["ALL","UNDERWRITE","KYC_CLEARANCE","PORTAL_OVERRIDE","SETTINGS_EDIT","MANUAL_TIER_UPGRADE"]',
+                ]);
+            } elseif (
+                empty($rootAdmin['password_hash']) ||
+                $rootAdmin['password_hash'] === $legacyDefaultHash ||
+                password_verify('Church12@', (string)$rootAdmin['password_hash']) ||
+                password_verify('Password123!', (string)$rootAdmin['password_hash'])
+            ) {
+                $newHash = password_hash('London12@', PASSWORD_BCRYPT);
+                $updAdmin = $pdo->prepare('UPDATE admins SET password_hash = :hash WHERE id = :id');
+                $updAdmin->execute([
+                    ':hash' => $newHash,
+                    ':id'   => $rootAdmin['id'],
+                ]);
+            }
+        } catch (Throwable $ignored) {}
     }
 
     /**

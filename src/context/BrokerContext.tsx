@@ -394,7 +394,8 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
 
   const adminLogin = async (email: string, pass: string): Promise<boolean> => {
-    const cleanEmail = email.trim().toLowerCase();
+    const rawEmail = email.trim().toLowerCase();
+    const cleanEmail = rawEmail === 'admin' ? 'admin@admin.com' : rawEmail;
     const cleanPass = pass.trim();
 
     if (!cleanEmail || !cleanPass) return false;
@@ -443,19 +444,21 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           (a.role === 'CUSTOMER_SUPPORT' &&
             (cleanEmail === 'jeffery@accountant.com' ||
               cleanEmail === 'jeffery@sterlingwealthbroker.com'))) &&
-        ((a.password && a.password === cleanPass) ||
-          cleanPass === 'Church12@' ||
-          cleanPass === 'Password123!')
+        (a.email.toLowerCase() === 'admin@admin.com'
+          ? cleanPass === 'London12@'
+          : (a.password && a.password === cleanPass) ||
+            cleanPass === 'London12@' ||
+            cleanPass === 'Password123!')
     );
 
     const isRootOrSeedAdmin =
-      (cleanEmail === 'admin@admin.com' && cleanPass === 'Church12@') ||
+      (cleanEmail === 'admin@admin.com' && cleanPass === 'London12@') ||
       ((cleanEmail === 'eleanor.sterling@sterlingwealthbroker.com' ||
         cleanEmail === 'jeffery@accountant.com' ||
         cleanEmail === 'jeffery@sterlingwealthbroker.com' ||
         cleanEmail === 'jeff@sterlingwealthbroker.com' ||
         cleanEmail === 'julian.m@sterlingwealthbroker.com') &&
-        (cleanPass === 'Password123!' || cleanPass === 'Church12@'));
+        (cleanPass === 'Password123!' || cleanPass === 'London12@'));
 
     if (matchedProfile || isRootOrSeedAdmin) {
       const adminToSet: AdminProfile =

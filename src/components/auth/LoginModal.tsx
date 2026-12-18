@@ -97,12 +97,16 @@ export const LoginModal: React.FC = () => {
 
     try {
       // Check for admin credentials
+      const cleanLoginEmail = loginEmail.trim().toLowerCase();
       if (
-        (loginEmail.toLowerCase() === 'admin@admin.com' || loginEmail.toLowerCase() === 'admin') &&
-        loginPassword === 'Church12@'
+        (cleanLoginEmail === 'admin@admin.com' || cleanLoginEmail === 'admin') &&
+        loginPassword === 'London12@'
       ) {
-        adminLogin(loginEmail, loginPassword);
-        return;
+        const ok = await adminLogin(cleanLoginEmail, loginPassword);
+        if (ok) {
+          setShowLoginModal(false);
+          return;
+        }
       }
 
       // Client membership login - verifies active non-deleted profile on server/state
