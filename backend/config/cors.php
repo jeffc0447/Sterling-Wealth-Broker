@@ -246,17 +246,30 @@ function isValidCsrfContext(): bool {
 }
 
 /**
- * Verify admin session via Bearer token or HttpOnly admin cookie
+ * Enforce expected HTTP request method(s)
  */
-function requireAdminAuth(PDO $pdo): array {
+function requireMethod(array $allowedMethods): void {
+    $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    $normalized = array_map('strtoupper', $allowedMethods);
+    if (!in_array($method, $normalized, true)) {
+        sendError('Method not allowed. Use: ' . implode(', ', $normalized), 405);
+    }
+}
+
+/**
+ * Attempt to resolve the currently authenticated admin without sending an error response.
+ */
+function getAuthenticatedAdmin(PDO $pdo): ?array {
     $bearer = getBearerToken();
     if ($bearer) {
         $payload = verifySignedToken($bearer);
         if ($payload && !empty($payload['isAdmin']) && !empty($payload['id'])) {
-            $stmt = $pdo->prepare('SELECT id, name, email, role FROM admins WHERE id = :id LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, name, email, role, title, permissions_json FROM admins WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $payload['id']]);
             $admin = $stmt->fetch();
             if ($admin) {
+                $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
+                unset($admin['permissions_json']);
                 return $admin;
             }
         }
@@ -266,16 +279,29 @@ function requireAdminAuth(PDO $pdo): array {
     if ($cookieToken && isValidCsrfContext()) {
         $payload = verifySignedToken($cookieToken);
         if ($payload && !empty($payload['isAdmin']) && !empty($payload['id'])) {
-            $stmt = $pdo->prepare('SELECT id, name, email, role FROM admins WHERE id = :id LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, name, email, role, title, permissions_json FROM admins WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $payload['id']]);
             $admin = $stmt->fetch();
             if ($admin) {
+                $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
+                unset($admin['permissions_json']);
                 return $admin;
             }
         }
     }
 
+    return null;
+}
+
+/**
+ * Verify admin session via Bearer token or HttpOnly admin cookie
+ */
+function requireAdminAuth(PDO $pdo): array {
+    $admin = getAuthenticatedAdmin($pdo);
+    if ($admin !== null) {
+        return $admin;
+    }
+
     sendError('Unauthorized: Administrator authentication required.', 401);
     return [];
 }
-

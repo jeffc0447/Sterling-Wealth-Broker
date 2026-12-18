@@ -29,10 +29,12 @@ import {
   DollarSign,
   UserCheck,
   Trash2,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 
 export const AdminSubscribers: React.FC = () => {
-  const { subscribers, tiers, updateSubscriberStatus, deleteSubscriber, triggerToast } = useBroker();
+  const { subscribers, tiers, updateSubscriberStatus, deleteSubscriber } = useBroker();
 
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState('');
@@ -44,6 +46,8 @@ export const AdminSubscribers: React.FC = () => {
   const [subscriberToDelete, setSubscriberToDelete] = useState<MembershipSubscriber | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [statusUpdateNotice, setStatusUpdateNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Filtered subscribers list
   const filteredSubscribers = useMemo(() => {
@@ -97,19 +101,32 @@ export const AdminSubscribers: React.FC = () => {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleStatusChange = (
+  const handleStatusChange = async (
     subscriberId: string,
     newStatus: MembershipSubscriber['paymentStatus']
   ) => {
-    updateSubscriberStatus(subscriberId, newStatus);
-    if (selectedSubscriber && selectedSubscriber.id === subscriberId) {
-      setSelectedSubscriber({
-        ...selectedSubscriber,
-        paymentStatus: newStatus,
-      });
+    setIsSaving(true);
+    setActionError(null);
+    setStatusUpdateNotice(null);
+    const res = await updateSubscriberStatus(subscriberId, newStatus);
+    setIsSaving(false);
+
+    if (res.success) {
+      if (selectedSubscriber && selectedSubscriber.id === subscriberId) {
+        setSelectedSubscriber({
+          ...selectedSubscriber,
+          paymentStatus: newStatus,
+        });
+      }
+      setStatusUpdateNotice(
+        res.syncedToDb
+          ? `Status saved to cPanel MySQL database (${newStatus}).`
+          : `Status updated to ${newStatus}.`
+      );
+      setTimeout(() => setStatusUpdateNotice(null), 3500);
+    } else {
+      setActionError(res.message || 'Failed to update subscriber status in database.');
     }
-    setStatusUpdateNotice(`Status updated to ${newStatus}`);
-    setTimeout(() => setStatusUpdateNotice(null), 3000);
   };
 
   const getTierColor = (tierId: MembershipTierId | null) => {
@@ -509,6 +526,13 @@ export const AdminSubscribers: React.FC = () => {
                 </div>
               )}
 
+              {actionError && (
+                <div className="p-3 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+
               {/* Grid 1: Membership Tier Details */}
               <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -757,8 +781,9 @@ export const AdminSubscribers: React.FC = () => {
                     <span className="text-[11px] text-slate-400">Admin Status Controls:</span>
                     <div className="flex items-center gap-1.5">
                       <button
+                        disabled={isSaving}
                         onClick={() => handleStatusChange(selectedSubscriber.id, 'ACTIVE')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
                           selectedSubscriber.paymentStatus === 'ACTIVE'
                             ? 'bg-emerald-500 text-slate-950'
                             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -767,8 +792,9 @@ export const AdminSubscribers: React.FC = () => {
                         Set Active
                       </button>
                       <button
+                        disabled={isSaving}
                         onClick={() => handleStatusChange(selectedSubscriber.id, 'PAST_DUE')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
                           selectedSubscriber.paymentStatus === 'PAST_DUE'
                             ? 'bg-rose-500 text-white'
                             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -777,8 +803,9 @@ export const AdminSubscribers: React.FC = () => {
                         Mark Past Due
                       </button>
                       <button
+                        disabled={isSaving}
                         onClick={() => handleStatusChange(selectedSubscriber.id, 'PENDING')}
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
                           selectedSubscriber.paymentStatus === 'PENDING'
                             ? 'bg-amber-500 text-slate-950'
                             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -840,27 +867,46 @@ export const AdminSubscribers: React.FC = () => {
               Are you sure you want to permanently delete this subscriber profile from the server? This will remove their membership registration, KYC documents, and active account, revoking all client dashboard access until they create a new membership account.
             </p>
 
+            {actionError && (
+              <div className="p-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{actionError}</span>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setSubscriberToDelete(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs"
+                disabled={isSaving}
+                onClick={() => {
+                  setSubscriberToDelete(null);
+                  setActionError(null);
+                }}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deleteSubscriber(subscriberToDelete.id);
-                  if (selectedSubscriber?.id === subscriberToDelete.id) {
-                    setSelectedSubscriber(null);
+                disabled={isSaving}
+                onClick={async () => {
+                  setIsSaving(true);
+                  setActionError(null);
+                  const res = await deleteSubscriber(subscriberToDelete.id);
+                  setIsSaving(false);
+                  if (res.success) {
+                    if (selectedSubscriber?.id === subscriberToDelete.id) {
+                      setSelectedSubscriber(null);
+                    }
+                    setSubscriberToDelete(null);
+                  } else {
+                    setActionError(res.message || 'Failed to delete subscriber record from cPanel database.');
                   }
-                  setSubscriberToDelete(null);
                 }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Confirm Delete Profile</span>
+                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>{isSaving ? 'Deleting...' : 'Confirm Delete Profile'}</span>
               </button>
             </div>
           </div>

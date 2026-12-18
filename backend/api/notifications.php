@@ -106,7 +106,9 @@ switch ($action) {
         break;
 
     case 'config':
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        requireMethod(['GET', 'POST', 'PUT']);
+        if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT'], true)) {
+            $admin = requireAdminAuth($pdo);
             $newCfg = $input['config'] ?? $input;
             if (!is_array($newCfg)) {
                 sendError('Invalid email configuration payload.', 400);
@@ -161,8 +163,10 @@ switch ($action) {
             $safeOut['smtpPassword'] = $resolvedPass !== '' ? '••••••••' : '';
 
             sendJson([
-                'message' => 'Automated email & SMTP settings saved to MySQL.',
-                'config'  => $safeOut,
+                'syncedToDb' => true,
+                'message'    => 'Automated email & SMTP settings saved permanently to cPanel MySQL.',
+                'config'     => $safeOut,
+                'updatedBy'  => $admin['email'] ?? $admin['name'] ?? 'admin',
             ]);
         } else {
             $cfg = EmailNotifier::getConfig($pdo);

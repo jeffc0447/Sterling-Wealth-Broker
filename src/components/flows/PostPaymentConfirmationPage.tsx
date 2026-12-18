@@ -16,6 +16,7 @@ import {
   HelpCircle,
   Building,
 } from 'lucide-react';
+import { formatReadableDateTime } from '../../hooks/useLiveClock';
 
 export const PostPaymentConfirmationPage: React.FC = () => {
   const {
@@ -40,7 +41,7 @@ export const PostPaymentConfirmationPage: React.FC = () => {
   const requestId = pending?.requestId || 'REQ-8942-MEMB';
   const tierName = pending?.requestedTierName || targetTier.name;
   const amount = pending?.requestedAmount || targetTier.price;
-  const requestedDate = pending?.requestedAt || 'October 28, 2026 · 14:32';
+  const requestedDate = pending?.requestedAt || formatReadableDateTime();
   const careEmail = supportConfig.agentEmail || 'jeffery@accountant.com';
   const careSecondaryEmail = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
   const careAgent = supportConfig.agentName || 'Jeffery Dean';

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useBroker } from '../../context/BrokerContext';
 import {
   Shield,
@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Eye,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminBrandingSettings: React.FC = () => {
@@ -26,10 +27,21 @@ export const AdminBrandingSettings: React.FC = () => {
   const [siteTagline, setSiteTagline] = useState(siteBranding.siteTagline);
   const [logoUrl, setLogoUrl] = useState<string | null>(siteBranding.logoUrl);
   const [logoFileName, setLogoFileName] = useState<string | undefined>(siteBranding.logoFileName);
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isDirty && !isSaving) {
+      setSiteName(siteBranding.siteName);
+      setSiteTagline(siteBranding.siteTagline);
+      setLogoUrl(siteBranding.logoUrl);
+      setLogoFileName(siteBranding.logoFileName);
+    }
+  }, [siteBranding, isDirty, isSaving]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
@@ -51,11 +63,12 @@ export const AdminBrandingSettings: React.FC = () => {
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : null;
       if (result) {
+        setIsDirty(true);
         setLogoUrl(result);
         setLogoFileName(file.name);
         triggerToast(
           'New Logo Uploaded',
-          `Loaded "${file.name}". Click "Save Logo & Brand Name" to publish it live.`,
+          `Loaded "${file.name}". Click "Save Logo & Brand Name" to save to cPanel MySQL.`,
           'info'
         );
       }
@@ -66,42 +79,87 @@ export const AdminBrandingSettings: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleDeletePreviousLogo = () => {
-    setLogoUrl(null);
-    setLogoFileName(undefined);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+  const handleDeletePreviousLogo = async () => {
+    setErrorMsg(null);
+    setSavedNotice(null);
+    setIsSaving(true);
+    const res = await removeSiteLogo();
+    setIsSaving(false);
+
+    if (res.success) {
+      setIsDirty(false);
+      setLogoUrl(null);
+      setLogoFileName(undefined);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setSavedNotice(
+        res.syncedToDb
+          ? 'Custom logo removed from cPanel MySQL database.'
+          : res.message
+      );
+      setTimeout(() => setSavedNotice(null), 4000);
+    } else {
+      setErrorMsg(res.message || 'Failed to remove logo in cPanel database.');
     }
-    removeSiteLogo();
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSavedNotice(null);
 
     if (!siteName.trim()) {
       setErrorMsg('Website name cannot be empty.');
       return;
     }
 
-    updateSiteBranding({
+    setIsSaving(true);
+    const res = await updateSiteBranding({
       siteName: siteName.trim(),
       siteTagline: siteTagline.trim() || 'Institutional Financial Brokerage',
       logoUrl,
       logoFileName,
     });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 3500);
+    setIsSaving(false);
+
+    if (res.success) {
+      setIsDirty(false);
+      setSavedNotice(
+        res.syncedToDb
+          ? 'Website logo and brand name saved to cPanel MySQL and synced across all devices.'
+          : res.message
+      );
+      setTimeout(() => setSavedNotice(null), 4000);
+    } else {
+      setErrorMsg(res.message || 'Failed to save branding settings to cPanel database.');
+    }
   };
 
-  const handleResetAll = () => {
-    resetSiteBranding();
-    setSiteName('Sterling Wealth Broker');
-    setSiteTagline('Institutional Financial Brokerage');
-    setLogoUrl(null);
-    setLogoFileName(undefined);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+  const handleResetAll = async () => {
+    setErrorMsg(null);
+    setSavedNotice(null);
+    setIsSaving(true);
+    const res = await resetSiteBranding();
+    setIsSaving(false);
+
+    if (res.success) {
+      setIsDirty(false);
+      setSiteName('Sterling Wealth Broker');
+      setSiteTagline('Institutional Financial Brokerage');
+      setLogoUrl(null);
+      setLogoFileName(undefined);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setSavedNotice(
+        res.syncedToDb
+          ? 'Brand settings reset to default in cPanel MySQL database.'
+          : res.message
+      );
+      setTimeout(() => setSavedNotice(null), 4000);
+    } else {
+      setErrorMsg(res.message || 'Failed to reset branding settings.');
     }
   };
 
@@ -241,8 +299,9 @@ export const AdminBrandingSettings: React.FC = () => {
                 {logoUrl && (
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={handleDeletePreviousLogo}
-                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition"
+                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 border border-rose-500/40 text-rose-300 font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Delete Previous Logo</span>
@@ -297,7 +356,10 @@ export const AdminBrandingSettings: React.FC = () => {
                 type="text"
                 required
                 value={siteName}
-                onChange={(e) => setSiteName(e.target.value)}
+                onChange={(e) => {
+                  setIsDirty(true);
+                  setSiteName(e.target.value);
+                }}
                 placeholder="e.g. InvestPro Asset Broker"
                 className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-4 py-3 text-sm text-white focus:outline-none transition"
               />
@@ -314,7 +376,10 @@ export const AdminBrandingSettings: React.FC = () => {
                 id="branding-site-tagline"
                 type="text"
                 value={siteTagline}
-                onChange={(e) => setSiteTagline(e.target.value)}
+                onChange={(e) => {
+                  setIsDirty(true);
+                  setSiteTagline(e.target.value);
+                }}
                 placeholder="e.g. Institutional Financial Brokerage"
                 className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-4 py-3 text-sm text-white focus:outline-none transition"
               />
@@ -325,23 +390,25 @@ export const AdminBrandingSettings: React.FC = () => {
             {savedNotice && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Website logo and brand name updated live across the application.</span>
+                <span>{savedNotice}</span>
               </div>
             )}
 
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="submit"
-                className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition shadow-lg shadow-emerald-500/20"
+                disabled={isSaving}
+                className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition shadow-lg shadow-emerald-500/20"
               >
-                <Save className="w-4 h-4" />
-                <span>Save Logo &amp; Brand Name</span>
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{isSaving ? 'Saving to Database...' : 'Save Logo & Brand Name'}</span>
               </button>
 
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={handleResetAll}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-50 border border-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Default</span>

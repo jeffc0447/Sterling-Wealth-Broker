@@ -22,7 +22,7 @@ export const AdminLoginPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -32,15 +32,16 @@ export const AdminLoginPage: React.FC = () => {
     }
 
     setIsLoading(true);
-    setTimeout(() => {
-      const success = adminLogin(email, password);
-      setIsLoading(false);
+    try {
+      const success = await adminLogin(email, password);
       if (!success) {
         setErrorMsg(
           'Access denied. Invalid administrator email or password. Only authorized admin personnel may sign in.'
         );
       }
-    }, 450);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (

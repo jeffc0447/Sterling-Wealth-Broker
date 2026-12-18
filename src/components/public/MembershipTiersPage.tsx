@@ -252,14 +252,20 @@ export const MembershipTiersPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleSelectPlanFromHomepage('gold')}
-              className="min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold rounded-xl text-xs transition shadow-lg shadow-emerald-500/20 flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <span>Get Started with Gold Executive</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {(() => {
+              const ctaTier = tiers.find((t) => t.isPopular) || tiers.find((t) => t.id === 'gold') || tiers[0];
+              if (!ctaTier) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => handleSelectPlanFromHomepage(ctaTier.id)}
+                  className="min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold rounded-xl text-xs transition shadow-lg shadow-emerald-500/20 flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <span>Get Started with {ctaTier.name}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>

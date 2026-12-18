@@ -54,6 +54,11 @@ import {
   MembershipCyclePeriod,
 } from '../utils/loanDateEngine';
 import { dispatchAutomatedEmail } from '../services/emailService';
+import {
+  syncServerClockOffset,
+  getSyncedNow,
+  formatTimestampYMDHM,
+} from '../hooks/useLiveClock';
 
 export type ViewMode = 'PUBLIC' | 'PORTAL' | 'ADMIN' | 'CONFIRMATION_FLOW' | 'REGISTER';
 export type PublicPage = 
@@ -103,6 +108,12 @@ export interface SystemToast {
   title: string;
   message: string;
   type: 'success' | 'warning' | 'error' | 'info';
+}
+
+export interface DbActionResult {
+  success: boolean;
+  syncedToDb: boolean;
+  message: string;
 }
 
 interface BrokerContextType {
@@ -162,12 +173,12 @@ interface BrokerContextType {
 
   // Homepage CMS & Site Branding Management
   homepageCMS: HomepageCMSContent;
-  updateHomepageCMS: (content: HomepageCMSContent) => void;
-  resetHomepageCMSToDefaults: () => void;
+  updateHomepageCMS: (content: HomepageCMSContent) => Promise<DbActionResult>;
+  resetHomepageCMSToDefaults: () => Promise<DbActionResult>;
   siteBranding: SiteBranding;
-  updateSiteBranding: (branding: SiteBranding) => void;
-  removeSiteLogo: () => void;
-  resetSiteBranding: () => void;
+  updateSiteBranding: (branding: SiteBranding) => Promise<DbActionResult>;
+  removeSiteLogo: () => Promise<DbActionResult>;
+  resetSiteBranding: () => Promise<DbActionResult>;
 
   // Registration & KYC Workflow
   showRegisterModal: boolean;
@@ -186,8 +197,8 @@ interface BrokerContextType {
   ) => RegistrationApplication;
   verifyRegistrationEmailOTP: (registrationId: string, otpCode: string) => boolean;
   resendRegistrationOTP: (registrationId: string) => string;
-  approveRegistration: (registrationId: string, reviewedBy?: string) => void;
-  rejectRegistration: (registrationId: string, rejectionNote: string, reviewedBy?: string) => void;
+  approveRegistration: (registrationId: string, reviewedBy?: string) => Promise<DbActionResult>;
+  rejectRegistration: (registrationId: string, rejectionNote: string, reviewedBy?: string) => Promise<DbActionResult>;
 
   // Actions
   upgradeTier: (
@@ -203,50 +214,50 @@ interface BrokerContextType {
     uploadedProofFileName?: string | null
   ) => void;
   addSubscriber: (subscriber: MembershipSubscriber) => void;
-  updateSubscriberStatus: (subscriberId: string, status: MembershipSubscriber['paymentStatus']) => void;
+  updateSubscriberStatus: (subscriberId: string, status: MembershipSubscriber['paymentStatus']) => Promise<DbActionResult>;
   setMembershipApprovalStatus: (
     subscriberId: string,
     status: 'PENDING' | 'APPROVED' | 'REJECTED',
     internalNote?: string,
     agentName?: string
-  ) => void;
-  approveMembershipUpgrade: (subscriberId: string, approvedByAgentName?: string, internalNote?: string) => void;
-  rejectMembershipUpgrade: (subscriberId: string, rejectionReason: string, rejectedByAgentName?: string) => void;
+  ) => Promise<DbActionResult>;
+  approveMembershipUpgrade: (subscriberId: string, approvedByAgentName?: string, internalNote?: string) => Promise<DbActionResult>;
+  rejectMembershipUpgrade: (subscriberId: string, rejectionReason: string, rejectedByAgentName?: string) => Promise<DbActionResult>;
   resubmitClientProof: (proofFileName?: string, userNote?: string) => void;
-  assignCareAgentToSubscriber: (subscriberId: string, agentName: string, agentEmail?: string) => void;
+  assignCareAgentToSubscriber: (subscriberId: string, agentName: string, agentEmail?: string) => Promise<DbActionResult>;
   updateUserMembershipDate: (params: {
     renewalDateIso?: string;
     termStartIso?: string;
     cycle?: MembershipCyclePeriod;
   }) => void;
   submitLoan: (loan: Omit<LoanApplication, 'id' | 'applicationNumber' | 'status' | 'submittedAt' | 'lastUpdated' | 'tierAtSubmission'>) => string;
-  updateApplicationStatus: (appId: string, status: ApplicationStatus, partnerBank?: string, underwriterNote?: string) => void;
-  verifyDocument: (docId: string, approved: boolean, note: string) => void;
+  updateApplicationStatus: (appId: string, status: ApplicationStatus, partnerBank?: string, underwriterNote?: string) => Promise<DbActionResult>;
+  verifyDocument: (docId: string, approved: boolean, note: string) => Promise<DbActionResult>;
   uploadDocument: (doc: Omit<VaultDocument, 'id' | 'uploadDate' | 'status' | 'encryptionHash'>) => void;
   sendMessage: (text: string) => void;
   chatQuestionCount: number;
   resetChatQuestions: () => void;
-  updateTierCMS: (tier: MembershipTier) => void;
-  createTierCMS: (tier: MembershipTier) => void;
-  deleteTierCMS: (tierId: string) => void;
-  deletePendingUpgrade: (id: string) => void;
-  deleteRegistrationApplication: (id: string) => void;
-  deleteSubscriber: (id: string) => void;
-  deleteTransaction: (txId: string) => void;
-  refundTransaction: (txId: string) => void;
-  resetSupportConfig: () => void;
+  updateTierCMS: (tier: MembershipTier) => Promise<DbActionResult>;
+  createTierCMS: (tier: MembershipTier) => Promise<DbActionResult>;
+  deleteTierCMS: (tierId: string) => Promise<DbActionResult>;
+  deletePendingUpgrade: (id: string) => Promise<DbActionResult>;
+  deleteRegistrationApplication: (id: string) => Promise<DbActionResult>;
+  deleteSubscriber: (id: string) => Promise<DbActionResult>;
+  deleteTransaction: (txId: string) => Promise<DbActionResult>;
+  refundTransaction: (txId: string) => Promise<DbActionResult>;
+  resetSupportConfig: () => Promise<DbActionResult>;
   resetAllData: () => void;
   openLoanWizardWithInstrument: (instrumentId?: string, amount?: number) => void;
   preselectedInstrumentId: string | null;
   preselectedAmount: number | null;
   supportConfig: SupportAndCryptoConfig;
-  updateSupportConfig: (config: SupportAndCryptoConfig) => void;
+  updateSupportConfig: (config: SupportAndCryptoConfig) => Promise<DbActionResult>;
 
   // Automated Email Notification System
   emailConfig: EmailAutomationConfig;
   emailLogs: EmailNotificationLog[];
-  updateEmailConfig: (config: EmailAutomationConfig) => Promise<void>;
-  resetEmailConfig: () => void;
+  updateEmailConfig: (config: EmailAutomationConfig) => Promise<DbActionResult>;
+  resetEmailConfig: () => Promise<DbActionResult>;
   clearEmailLogs: () => void;
   syncEmailLogsFromServer: () => Promise<number>;
   sendAutomatedEmail: (params: {
@@ -261,8 +272,10 @@ interface BrokerContextType {
 
   isAdminAuthenticated: boolean;
   authenticatedAdmin: AdminProfile | null;
-  adminLogin: (email: string, password: string) => boolean;
+  adminLogin: (email: string, password: string) => Promise<boolean>;
   adminLogout: () => void;
+  refreshAdminStateFromServer: () => Promise<boolean>;
+  lastServerSyncAt: string | null;
   showAdminLoginModal: boolean;
   setShowAdminLoginModal: (show: boolean) => void;
 }
@@ -375,16 +388,55 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [adminAuthToken, setAdminAuthToken] = useState<string | null>(null);
   const [clientAuthToken, setClientAuthToken] = useState<string | null>(null);
+  const [lastServerSyncAt, setLastServerSyncAt] = useState<string | null>(null);
   const pendingRegPasswordsRef = useRef<Record<string, string>>({});
 
   const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
 
-  const adminLogin = (email: string, pass: string): boolean => {
+  const adminLogin = async (email: string, pass: string): Promise<boolean> => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanPass = pass.trim();
 
     if (!cleanEmail || !cleanPass) return false;
 
+    // Try live cPanel PHP/MySQL authentication first
+    const serverRes = await phpApi.login(cleanEmail, cleanPass);
+    if (serverRes) {
+      if (serverRes.success && serverRes.isAdmin && serverRes.admin) {
+        const srvAdmin = serverRes.admin as Record<string, unknown>;
+        const adminProfile: AdminProfile = {
+          id: String(srvAdmin.id || 'adm-root-1'),
+          name: String(srvAdmin.name || 'System Administrator'),
+          email: String(srvAdmin.email || cleanEmail),
+          role: (srvAdmin.role as AdminRole) || 'SUPER_ADMIN',
+          title: String(srvAdmin.title || 'Executive Officer'),
+          avatar: String(srvAdmin.avatar || 'SA'),
+          permissions: Array.isArray(srvAdmin.permissions) ? (srvAdmin.permissions as string[]) : ['ALL'],
+        };
+        if (serverRes.token) {
+          setAdminAuthToken(serverRes.token);
+        }
+        setIsAdminAuthenticated(true);
+        setAuthenticatedAdmin(adminProfile);
+        setActiveAdminRole(adminProfile.role);
+        localStorage.setItem(`${STORAGE_KEY}_admin_auth`, 'true');
+        localStorage.setItem(`${STORAGE_KEY}_admin_profile`, JSON.stringify(adminProfile));
+        setShowAdminLoginModal(false);
+        setCurrentView('ADMIN');
+        try {
+          if (!window.location.pathname.startsWith('/admin')) {
+            window.history.pushState({ view: 'ADMIN' }, '', '/admin');
+          }
+        } catch {
+          // ignore
+        }
+        return true;
+      }
+      // Reachable backend explicitly rejected non-admin or wrong credentials
+      return false;
+    }
+
+    // Preview fallback when PHP backend is not running locally
     const matchedProfile = ADMIN_PROFILES.find(
       (a) =>
         (a.email.toLowerCase() === cleanEmail ||
@@ -412,7 +464,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? {
               ...ADMIN_PROFILES[3],
               name: 'Jeffery Dean',
-              email: 'jeffery@accountant.com and jeffery@sterlingwealthbroker.com',
+              email: 'jeffery@accountant.com',
               avatar: 'JD',
             }
           : cleanEmail === 'julian.m@sterlingwealthbroker.com'
@@ -438,14 +490,6 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch {
         // ignore
       }
-      phpApi
-        .login(cleanEmail, cleanPass)
-        .then((res) => {
-          if (res?.success && res?.token) {
-            setAdminAuthToken(res.token);
-          }
-        })
-        .catch(() => {});
       return true;
     }
     return false;
@@ -508,12 +552,44 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCurrentView(view);
   };
 
+  const normalizeTierList = (rawList: unknown[]): MembershipTier[] => {
+    const cleaned = rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        ...(item as unknown as MembershipTier),
+        id: String(item.id || '') as MembershipTier['id'],
+        name: String(item.name || 'Membership Tier'),
+        badge: String(item.badge || 'Tier Package'),
+        price: Number(item.price) || 0,
+        period: (item.period as MembershipTier['period']) || 'quarter',
+        maxLoanLimit: Number(item.maxLoanLimit) || 50000,
+        aprDiscount: Number(item.aprDiscount) || 0,
+        processingSLA: String(item.processingSLA || '24 Hours'),
+        dedicatedBroker: Boolean(item.dedicatedBroker),
+        priorityUnderwriting: Boolean(item.priorityUnderwriting),
+        features: Array.isArray(item.features) ? item.features.map(String) : [],
+        allowedInstruments: Array.isArray(item.allowedInstruments) ? item.allowedInstruments.map(String) : [],
+        isPopular: Boolean(item.isPopular),
+      }));
+    return cleaned.sort((a, b) => a.price - b.price);
+  };
+
   const [tiers, setTiers] = useState<MembershipTier[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY}_tiers`);
-    return saved ? JSON.parse(saved) : INITIAL_MEMBERSHIP_TIERS;
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_tiers`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return normalizeTierList(parsed);
+        }
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+    return INITIAL_MEMBERSHIP_TIERS;
   });
 
-  const [instruments] = useState<FinancialInstrument[]>(INITIAL_INSTRUMENTS);
+  const [instruments, setInstruments] = useState<FinancialInstrument[]>(INITIAL_INSTRUMENTS);
 
   const [applications, setApplications] = useState<LoanApplication[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_apps`);
@@ -774,17 +850,51 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return saved ? JSON.parse(saved) : DEFAULT_HOMEPAGE_CMS_CONTENT;
   });
 
-  const updateHomepageCMS = (content: HomepageCMSContent) => {
-    setHomepageCMS(content);
-    localStorage.setItem(`${STORAGE_KEY}_homepage_cms`, JSON.stringify(content));
-    phpApi.saveConfig({ homepageCMS: content, supportConfig, siteBranding } as unknown as Record<string, unknown>).catch(() => {});
-    triggerToast('CMS Updated', 'Homepage copy published live across all sections.', 'success');
+  const confirmDbWrite = (
+    res: { success: boolean; reachable: boolean; syncedToDb?: boolean; message?: string; error?: string },
+    successTitle: string,
+    successFallbackMsg: string,
+    previewFallbackMsg: string
+  ): DbActionResult => {
+    if (res.reachable) {
+      if (res.success) {
+        const msg = res.message || successFallbackMsg;
+        triggerToast(`${successTitle} (MySQL Saved)`, msg, 'success');
+        return { success: true, syncedToDb: true, message: msg };
+      }
+      const errMsg = res.error || 'Server rejected update. Verify admin login session.';
+      triggerToast('Database Save Error', errMsg, 'error');
+      return { success: false, syncedToDb: false, message: errMsg };
+    }
+    triggerToast(successTitle, previewFallbackMsg, 'info');
+    return { success: true, syncedToDb: false, message: previewFallbackMsg };
   };
 
-  const resetHomepageCMSToDefaults = () => {
+  const updateHomepageCMS = async (content: HomepageCMSContent): Promise<DbActionResult> => {
+    setHomepageCMS(content);
+    localStorage.setItem(`${STORAGE_KEY}_homepage_cms`, JSON.stringify(content));
+    const res = await phpApi.saveHomepageCMS(content as unknown as Record<string, unknown>, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'CMS Published',
+      'Homepage copy saved permanently to cPanel MySQL.',
+      'Homepage copy updated locally (preview mode).'
+    );
+  };
+
+  const resetHomepageCMSToDefaults = async (): Promise<DbActionResult> => {
     setHomepageCMS(DEFAULT_HOMEPAGE_CMS_CONTENT);
     localStorage.setItem(`${STORAGE_KEY}_homepage_cms`, JSON.stringify(DEFAULT_HOMEPAGE_CMS_CONTENT));
-    triggerToast('CMS Reset', 'Homepage copy restored to institutional defaults.', 'info');
+    const res = await phpApi.saveHomepageCMS(
+      DEFAULT_HOMEPAGE_CMS_CONTENT as unknown as Record<string, unknown>,
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'CMS Reset',
+      'Default homepage copy saved to cPanel MySQL.',
+      'Homepage copy restored to defaults (preview mode).'
+    );
   };
 
   // Site Branding (Logo Upload / Delete & Website Name)
@@ -839,7 +949,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [siteBranding.siteName, siteBranding.logoUrl]);
 
-  const updateSiteBranding = (branding: SiteBranding) => {
+  const updateSiteBranding = async (branding: SiteBranding): Promise<DbActionResult> => {
     const cleanBranding: SiteBranding = {
       ...branding,
       siteName: branding.siteName.trim() || DEFAULT_SITE_BRANDING.siteName,
@@ -849,14 +959,19 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSiteBranding(cleanBranding);
     try {
       localStorage.setItem(`${STORAGE_KEY}_site_branding`, JSON.stringify(cleanBranding));
-      phpApi.saveConfig({ siteBranding: cleanBranding, homepageCMS, supportConfig } as unknown as Record<string, unknown>).catch(() => {});
     } catch {
       // ignore quota error
     }
-    triggerToast('Website Branding Updated', `Saved website name "${cleanBranding.siteName}" and logo settings.`, 'success');
+    const res = await phpApi.saveSiteBranding(cleanBranding as unknown as Record<string, unknown>, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Website Branding Saved',
+      `Saved website name "${cleanBranding.siteName}" and logo to cPanel MySQL.`,
+      `Saved website name "${cleanBranding.siteName}" locally (preview mode).`
+    );
   };
 
-  const removeSiteLogo = () => {
+  const removeSiteLogo = async (): Promise<DbActionResult> => {
     const updated: SiteBranding = {
       ...siteBranding,
       logoUrl: null,
@@ -869,17 +984,32 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore
     }
-    triggerToast('Previous Logo Deleted', 'Uploaded logo image was removed. Default emblem restored.', 'info');
+    const res = await phpApi.saveSiteBranding(updated as unknown as Record<string, unknown>, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Logo Removed',
+      'Uploaded logo removed and updated in cPanel MySQL.',
+      'Uploaded logo removed locally (preview mode).'
+    );
   };
 
-  const resetSiteBranding = () => {
+  const resetSiteBranding = async (): Promise<DbActionResult> => {
     setSiteBranding(DEFAULT_SITE_BRANDING);
     try {
       localStorage.removeItem(`${STORAGE_KEY}_site_branding`);
     } catch {
       // ignore
     }
-    triggerToast('Branding Reset', 'Website logo and brand name restored to defaults.', 'info');
+    const res = await phpApi.saveSiteBranding(
+      DEFAULT_SITE_BRANDING as unknown as Record<string, unknown>,
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Branding Reset',
+      'Default website branding saved to cPanel MySQL.',
+      'Website branding restored to defaults (preview mode).'
+    );
   };
 
   // Automated Email Notification Configuration & Outbox Logs
@@ -924,25 +1054,42 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [emailLogs]);
 
-  const updateEmailConfig = async (newConfig: EmailAutomationConfig) => {
+  const updateEmailConfig = async (newConfig: EmailAutomationConfig): Promise<DbActionResult> => {
     setEmailConfig(newConfig);
     try {
       localStorage.setItem(`${STORAGE_KEY}_email_config`, JSON.stringify(newConfig));
     } catch {
       // ignore
     }
-    await phpApi.saveEmailConfig(newConfig as unknown as Record<string, unknown>);
-    triggerToast('Email Settings Saved', 'Automated notification & cPanel SMTP preferences updated.', 'success');
+    const res = await phpApi.saveEmailConfig(
+      newConfig as unknown as Record<string, unknown>,
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Email Settings Saved',
+      'Automated notification & cPanel SMTP preferences saved permanently to cPanel MySQL.',
+      'Automated notification preferences saved locally (preview mode).'
+    );
   };
 
-  const resetEmailConfig = () => {
+  const resetEmailConfig = async (): Promise<DbActionResult> => {
     setEmailConfig(DEFAULT_EMAIL_AUTOMATION_CONFIG);
     try {
       localStorage.removeItem(`${STORAGE_KEY}_email_config`);
     } catch {
       // ignore
     }
-    triggerToast('Email Settings Reset', 'Notification settings restored to defaults.', 'info');
+    const res = await phpApi.saveEmailConfig(
+      DEFAULT_EMAIL_AUTOMATION_CONFIG as unknown as Record<string, unknown>,
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Email Settings Reset',
+      'Notification settings restored to defaults in cPanel MySQL.',
+      'Notification settings restored to defaults (preview mode).'
+    );
   };
 
   const clearEmailLogs = () => {
@@ -2139,8 +2286,8 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     data: Omit<RegistrationApplication, 'id' | 'status' | 'submittedAt'>,
     password?: string
   ): RegistrationApplication => {
-    const regId = `REG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const now = new Date();
+    const now = getSyncedNow();
+    const regId = `REG-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const dateFormatted = `${now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const initialOtp = Math.floor(100000 + Math.random() * 900000).toString();
     const cleanEmailLower = data.email.trim().toLowerCase();
@@ -2366,12 +2513,14 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return newCode;
   };
 
-  const approveRegistration = (registrationId: string, reviewedBy?: string) => {
+  const approveRegistration = async (registrationId: string, reviewedBy?: string): Promise<DbActionResult> => {
     const reviewer = reviewedBy || authenticatedAdmin?.name || 'Compliance & Onboarding Desk';
     const now = new Date().toISOString().slice(0, 16);
 
     const target = registrationApplications.find((a) => a.id === registrationId);
-    if (!target) return;
+    if (!target) {
+      return { success: false, syncedToDb: false, message: 'Registration record not found.' };
+    }
 
     setRegistrationApplications((prev) =>
       prev.map((a) =>
@@ -2387,13 +2536,21 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       )
     );
 
-    // If matches active client session, update KYC status ONLY (membership tiers are manually reviewed & approved separately by Customer Care Support)
     if (target.email.toLowerCase() === currentUser.email.toLowerCase()) {
       setCurrentUser((prev) => ({
         ...prev,
         kycStatus: 'VERIFIED',
       }));
     }
+
+    const res = await phpApi.approveRegistration(
+      {
+        registrationId,
+        reviewedBy: reviewer,
+        notes: 'KYC dossier approved from Admin Panel.',
+      },
+      adminAuthToken
+    );
 
     sendAutomatedEmail({
       eventType: 'KYC_APPROVED',
@@ -2407,19 +2564,26 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       relatedEntityId: target.id,
     }).catch(() => {});
 
-    triggerToast(
-      'KYC & Account Verified!',
-      `Registration for ${target.fullName.firstName} ${target.fullName.lastName} approved by ${reviewer}. Membership tier activation requires manual Customer Care Support approval in Tier Approval Queue.`,
-      'success'
+    return confirmDbWrite(
+      res,
+      'KYC & Account Verified',
+      `Registration for ${target.fullName.firstName} ${target.fullName.lastName} approved and saved to cPanel MySQL.`,
+      `Registration for ${target.fullName.firstName} ${target.fullName.lastName} approved locally (preview mode).`
     );
   };
 
-  const rejectRegistration = (registrationId: string, rejectionNote: string, reviewedBy?: string) => {
+  const rejectRegistration = async (
+    registrationId: string,
+    rejectionNote: string,
+    reviewedBy?: string
+  ): Promise<DbActionResult> => {
     const reviewer = reviewedBy || authenticatedAdmin?.name || 'Compliance & Onboarding Desk';
     const now = new Date().toISOString().slice(0, 16);
 
     const target = registrationApplications.find((a) => a.id === registrationId);
-    if (!target) return;
+    if (!target) {
+      return { success: false, syncedToDb: false, message: 'Registration record not found.' };
+    }
 
     setRegistrationApplications((prev) =>
       prev.map((a) =>
@@ -2435,6 +2599,15 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       )
     );
 
+    const res = await phpApi.rejectRegistration(
+      {
+        registrationId,
+        notes: rejectionNote,
+        reviewedBy: reviewer,
+      },
+      adminAuthToken
+    );
+
     sendAutomatedEmail({
       eventType: 'KYC_REJECTED',
       recipientEmail: target.email,
@@ -2446,10 +2619,11 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       relatedEntityId: target.id,
     }).catch(() => {});
 
-    triggerToast(
+    return confirmDbWrite(
+      res,
       'Registration KYC Rejected',
-      `Re-submission notice dispatched to ${target.email}: "${rejectionNote}"`,
-      'error'
+      `Rejection saved to cPanel MySQL for ${target.email}.`,
+      `Registration rejection recorded locally (preview mode).`
     );
   };
 
@@ -2457,9 +2631,19 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSubscribers((prev) => [newSub, ...prev.filter((s) => s.id !== newSub.id)]);
   };
 
-  const updateSubscriberStatus = (subscriberId: string, status: MembershipSubscriber['paymentStatus']) => {
+  const updateSubscriberStatus = async (
+    subscriberId: string,
+    status: MembershipSubscriber['paymentStatus']
+  ): Promise<DbActionResult> => {
     setSubscribers((prev) =>
       prev.map((s) => (s.id === subscriberId ? { ...s, paymentStatus: status } : s))
+    );
+    const res = await phpApi.updateSubscriberStatus({ subscriberId, status }, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Subscriber Status Updated',
+      `Billing status updated to ${status} in cPanel MySQL.`,
+      `Billing status updated to ${status} locally (preview mode).`
     );
   };
 
@@ -2510,9 +2694,9 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const effectiveName = subscriberName || currentUser.name;
     const effectiveCardLast4 = cardLast4 || (paymentMethod === 'STRIPE_CARD' ? '4242' : undefined);
-    const invoiceNum = `INV-SWB-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const now = getSyncedNow();
+    const invoiceNum = `INV-SWB-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const generatedRequestId = requestId || `REQ-${Math.floor(1000 + Math.random() * 9000)}-MEMB`;
-    const now = new Date();
     const nextYear = new Date(now);
     nextYear.setFullYear(now.getFullYear() + 1);
     const dateFormatted = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -2532,7 +2716,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       currency: 'USD',
       paymentMethod,
       status: isAutoActivated ? 'COMPLETED' : 'PROCESSING',
-      date: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      date: formatTimestampYMDHM(now),
       receiptUrl: `#receipt-${Date.now()}`,
       txHash,
       billingAddress: effectiveAddress,
@@ -2749,21 +2933,25 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const approveMembershipUpgrade = (
+  const approveMembershipUpgrade = async (
     subscriberId: string,
     approvedByAgentName?: string,
     internalNote?: string
-  ) => {
+  ): Promise<DbActionResult> => {
     const subscriber = subscribers.find((s) => s.id === subscriberId);
-    if (!subscriber) return;
+    if (!subscriber) {
+      return { success: false, syncedToDb: false, message: 'Subscriber not found.' };
+    }
 
     const targetTierId = subscriber.requestedTierId || subscriber.membershipTierId;
     if (!targetTierId) {
       triggerToast('No Tier Selected', 'This member has not selected a membership tier package yet.', 'warning');
-      return;
+      return { success: false, syncedToDb: false, message: 'No tier selected on record.' };
     }
     const targetTier = tiers.find((t) => t.id === targetTierId);
-    if (!targetTier) return;
+    if (!targetTier) {
+      return { success: false, syncedToDb: false, message: 'Selected membership tier definition not found.' };
+    }
     const verifyingAgent = approvedByAgentName || authenticatedAdmin?.name || supportConfig.agentName;
     const now = new Date();
     const resolvedCycle = resolveMembershipCycle(undefined, targetTier.period);
@@ -2775,7 +2963,6 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const verifiedAtStr = `${shortTermStart} at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
-    // 1. Update subscriber in state
     setSubscribers((prev) =>
       prev.map((s) => {
         if (s.id !== subscriberId) return s;
@@ -2800,7 +2987,6 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    // 2. If this corresponds to current active user session, apply the official upgrade
     if (subscriber.userId === currentUser.id || subscriber.email.toLowerCase() === currentUser.email.toLowerCase()) {
       setCurrentUser((prev) => ({
         ...prev,
@@ -2814,7 +3000,6 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
     }
 
-    // 3. Mark transaction as COMPLETED
     setTransactions((prev) =>
       prev.map((tx) => {
         if (
@@ -2828,7 +3013,6 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
-    // 4. Log official broker upgrade message
     const approvalMsg: BrokerMessage = {
       id: `msg-${Date.now()}`,
       senderRole: 'SYSTEM',
@@ -2839,7 +3023,12 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     setMessages((prev) => [...prev, approvalMsg]);
 
-    phpApi.approveUpgrade(subscriberId, verifyingAgent, internalNote || 'Payment approved and verified').catch(() => {});
+    const res = await phpApi.approveUpgrade(
+      subscriberId,
+      verifyingAgent,
+      internalNote || 'Payment approved and verified',
+      adminAuthToken
+    );
 
     sendAutomatedEmail({
       eventType: 'TIER_UPGRADE_APPROVED',
@@ -2853,20 +3042,23 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       relatedEntityId: subscriber.id,
     }).catch(() => {});
 
-    triggerToast(
-      'Upgrade Approved!',
-      `Membership for ${subscriber.name} upgraded to ${targetTier.name}. Perks unlocked.`,
-      'success'
+    return confirmDbWrite(
+      res,
+      'Upgrade Approved',
+      `Membership for ${subscriber.name} upgraded to ${targetTier.name} in cPanel MySQL.`,
+      `Membership for ${subscriber.name} upgraded to ${targetTier.name} locally (preview mode).`
     );
   };
 
-  const rejectMembershipUpgrade = (
+  const rejectMembershipUpgrade = async (
     subscriberId: string,
     rejectionReason: string,
     rejectedByAgentName?: string
-  ) => {
+  ): Promise<DbActionResult> => {
     const subscriber = subscribers.find((s) => s.id === subscriberId);
-    if (!subscriber) return;
+    if (!subscriber) {
+      return { success: false, syncedToDb: false, message: 'Subscriber not found.' };
+    }
 
     const verifyingAgent = rejectedByAgentName || authenticatedAdmin?.name || supportConfig.agentName;
     const now = new Date();
@@ -2927,6 +3119,13 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     setMessages((prev) => [...prev, rejectMsg]);
 
+    const res = await phpApi.rejectUpgrade(
+      subscriberId,
+      verifyingAgent,
+      rejectionReason || 'Payment verification unsuccessful.',
+      adminAuthToken
+    );
+
     sendAutomatedEmail({
       eventType: 'TIER_UPGRADE_REJECTED',
       recipientEmail: subscriber.email,
@@ -2939,56 +3138,67 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       relatedEntityId: subscriber.id,
     }).catch(() => {});
 
-    triggerToast(
+    return confirmDbWrite(
+      res,
       'Payment Request Declined',
-      `Payment request for ${subscriber.name} marked as Declined. Reason sent to client dashboard.`,
-      'error'
+      `Rejection for ${subscriber.name} recorded in cPanel MySQL.`,
+      `Payment request for ${subscriber.name} marked as Declined locally (preview mode).`
     );
   };
 
-  const setMembershipApprovalStatus = (
+  const setMembershipApprovalStatus = async (
     subscriberId: string,
     status: 'PENDING' | 'APPROVED' | 'REJECTED',
     internalNote?: string,
     agentName?: string
-  ) => {
+  ): Promise<DbActionResult> => {
     if (status === 'APPROVED') {
-      approveMembershipUpgrade(subscriberId, agentName, internalNote);
-    } else if (status === 'REJECTED') {
-      rejectMembershipUpgrade(subscriberId, internalNote || 'Payment receipt verification failed.', agentName);
-    } else {
-      // Revert to pending
-      const subscriber = subscribers.find((s) => s.id === subscriberId);
-      if (!subscriber) return;
-      setSubscribers((prev) =>
-        prev.map((s) =>
-          s.id === subscriberId
-            ? {
-                ...s,
-                paymentStatus: 'PENDING',
-                approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
-                receiptVerified: false,
-                paymentReceiptNote: internalNote || 'Status set to pending verification.',
-                rejectionReason: undefined,
-              }
-            : s
-        )
-      );
-      if (subscriber.userId === currentUser.id || subscriber.email.toLowerCase() === currentUser.email.toLowerCase()) {
-        setCurrentUser((prev) => ({
-          ...prev,
-          pendingUpgrade: prev.pendingUpgrade
-            ? {
-                ...prev.pendingUpgrade,
-                status: 'PENDING_VERIFICATION',
-                receiptNote: internalNote || 'Verification in progress.',
-                rejectionReason: undefined,
-              }
-            : null,
-        }));
-      }
-      triggerToast('Status Reset to Pending', `Request for ${subscriber.name} returned to Pending queue.`, 'warning');
+      return approveMembershipUpgrade(subscriberId, agentName, internalNote);
     }
+    if (status === 'REJECTED') {
+      return rejectMembershipUpgrade(subscriberId, internalNote || 'Payment receipt verification failed.', agentName);
+    }
+    const subscriber = subscribers.find((s) => s.id === subscriberId);
+    if (!subscriber) {
+      return { success: false, syncedToDb: false, message: 'Subscriber not found.' };
+    }
+    setSubscribers((prev) =>
+      prev.map((s) =>
+        s.id === subscriberId
+          ? {
+              ...s,
+              paymentStatus: 'PENDING',
+              approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
+              receiptVerified: false,
+              paymentReceiptNote: internalNote || 'Status set to pending verification.',
+              rejectionReason: undefined,
+            }
+          : s
+      )
+    );
+    if (subscriber.userId === currentUser.id || subscriber.email.toLowerCase() === currentUser.email.toLowerCase()) {
+      setCurrentUser((prev) => ({
+        ...prev,
+        pendingUpgrade: prev.pendingUpgrade
+          ? {
+              ...prev.pendingUpgrade,
+              status: 'PENDING_VERIFICATION',
+              receiptNote: internalNote || 'Verification in progress.',
+              rejectionReason: undefined,
+            }
+          : null,
+      }));
+    }
+    const res = await phpApi.updateSubscriberStatus(
+      { subscriberId, status: 'PENDING', approvalStatus: 'AWAITING_PAYMENT_VERIFICATION' },
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Status Reset to Pending',
+      `Request for ${subscriber.name} reset to Pending in cPanel MySQL.`,
+      `Request for ${subscriber.name} returned to Pending locally (preview mode).`
+    );
   };
 
   const resubmitClientProof = (proofFileName: string = 'Payment_Receipt_Proof_Updated.pdf', userNote?: string) => {
@@ -3037,21 +3247,32 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
-  const assignCareAgentToSubscriber = (
+  const assignCareAgentToSubscriber = async (
     subscriberId: string,
     agentName: string,
     agentEmail?: string
-  ) => {
+  ): Promise<DbActionResult> => {
+    const resolvedEmail = agentEmail || supportConfig.agentEmail;
     setSubscribers((prev) =>
       prev.map((s) =>
         s.id === subscriberId
           ? {
               ...s,
               assignedCareAgent: agentName,
-              assignedCareEmail: agentEmail || s.assignedCareEmail || supportConfig.agentEmail,
+              assignedCareEmail: resolvedEmail,
             }
           : s
       )
+    );
+    const res = await phpApi.assignCareAgent(
+      { subscriberId, agentName, agentEmail: resolvedEmail },
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Customer Care Agent Assigned',
+      `${agentName} assigned and saved to cPanel MySQL.`,
+      `${agentName} assigned locally (preview mode).`
     );
   };
 
@@ -3134,9 +3355,10 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const submitLoan = (
     loanData: Omit<LoanApplication, 'id' | 'applicationNumber' | 'status' | 'submittedAt' | 'lastUpdated' | 'tierAtSubmission'>
   ) => {
+    const nowDate = getSyncedNow();
     const appId = `app-${Date.now().toString().slice(-4)}`;
-    const appNumber = `SWB-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const now = new Date().toISOString().replace('T', ' ').slice(0, 16);
+    const appNumber = `SWB-${nowDate.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const now = formatTimestampYMDHM(nowDate);
 
     const effectiveTierAtSubmission = currentUser.membershipTierId || 'unassigned';
     const activeTierObj =
@@ -3214,12 +3436,12 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return appNumber;
   };
 
-  const updateApplicationStatus = (
+  const updateApplicationStatus = async (
     appId: string,
     status: ApplicationStatus,
     partnerBank?: string,
     underwriterNote?: string
-  ) => {
+  ): Promise<DbActionResult> => {
     const now = new Date().toISOString().replace('T', ' ').slice(0, 16);
     const targetApp = applications.find((a) => a.id === appId);
     setApplications((prev) =>
@@ -3240,6 +3462,16 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
     );
 
+    const res = await phpApi.updateLoanStatus(
+      {
+        applicationId: appId,
+        status,
+        partnerBank,
+        note: underwriterNote,
+      },
+      adminAuthToken
+    );
+
     if (targetApp?.applicantEmail) {
       sendAutomatedEmail({
         eventType: 'LOAN_STATUS_UPDATED',
@@ -3254,11 +3486,27 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         relatedEntityId: targetApp.applicationNumber,
       }).catch(() => {});
     }
+
+    return confirmDbWrite(
+      res,
+      'Loan Pipeline Updated',
+      `Application moved to ${status} and saved to cPanel MySQL.`,
+      `Application moved to ${status} locally (preview mode).`
+    );
   };
 
-  const verifyDocument = (docId: string, approved: boolean, note: string) => {
-    const activeAdmin = ADMIN_PROFILES.find((a) => a.role === activeAdminRole) || ADMIN_PROFILES[2];
+  const verifyDocument = async (
+    docId: string,
+    approved: boolean,
+    note: string
+  ): Promise<DbActionResult> => {
+    const activeAdmin =
+      authenticatedAdmin ||
+      ADMIN_PROFILES.find((a) => a.role === activeAdminRole) ||
+      ADMIN_PROFILES[2];
+    const officerLabel = `${activeAdmin.title} (${activeAdmin.name})`;
     const targetDoc = documents.find((d) => d.id === docId);
+
     setDocuments((prev) =>
       prev.map((doc) => {
         if (doc.id !== docId) return doc;
@@ -3266,9 +3514,19 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...doc,
           status: approved ? 'VERIFIED' : 'ACTION_REQUIRED',
           verificationNotes: note,
-          verifiedBy: `${activeAdmin.title} (${activeAdmin.name})`,
+          verifiedBy: officerLabel,
         };
       })
+    );
+
+    const res = await phpApi.verifyDocument(
+      {
+        documentId: docId,
+        decision: approved ? 'APPROVED' : 'REJECTED',
+        notes: note,
+        officer: officerLabel,
+      },
+      adminAuthToken
     );
 
     if (targetDoc) {
@@ -3289,13 +3547,20 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           variables: {
             registrationId: targetDoc.title,
             tierName: matchedSub?.membershipTierName || 'Verified Member',
-            reviewedBy: `${activeAdmin.name}`,
+            reviewedBy: activeAdmin.name,
             reason: note || 'Document requires clearer scan or updated filing.',
           },
           relatedEntityId: targetDoc.id,
         }).catch(() => {});
       }
     }
+
+    return confirmDbWrite(
+      res,
+      approved ? 'KYC Document Verified' : 'KYC Revision Requested',
+      `Document review (${approved ? 'VERIFIED' : 'ACTION_REQUIRED'}) saved to cPanel MySQL.`,
+      `Document review saved locally (preview mode).`
+    );
   };
 
   const uploadDocument = (docData: Omit<VaultDocument, 'id' | 'uploadDate' | 'status' | 'encryptionHash'>) => {
@@ -3303,7 +3568,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const newDoc: VaultDocument = {
       ...docData,
       id: `doc-${Date.now().toString().slice(-4)}`,
-      uploadDate: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      uploadDate: formatTimestampYMDHM(),
       status: 'PENDING_REVIEW',
       encryptionHash: randomHash,
     };
@@ -3311,7 +3576,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const sendMessage = (text: string) => {
-    const now = new Date().toISOString().replace('T', ' ').slice(0, 16);
+    const now = formatTimestampYMDHM();
     const userMsg: BrokerMessage = {
       id: `msg-${Date.now()}`,
       senderRole: 'CLIENT',
@@ -3368,46 +3633,88 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           senderRole: 'BROKER',
           senderName: 'Sterling Automated Assistant (Robot Desk)',
           text: botReply,
-          timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
+          timestamp: formatTimestampYMDHM(),
           isEncrypted: true,
         },
       ]);
     }, 900);
   };
 
-  const updateTierCMS = (updatedTier: MembershipTier) => {
-    setTiers((prev) => prev.map((t) => (t.id === updatedTier.id ? updatedTier : t)));
-    triggerToast('Tier Updated', `Updated privileges and terms for ${updatedTier.name}.`, 'success');
+  const updateTierCMS = async (updatedTier: MembershipTier): Promise<DbActionResult> => {
+    setTiers((prev) =>
+      normalizeTierList(prev.map((t) => (t.id === updatedTier.id ? updatedTier : t)))
+    );
+    const res = await phpApi.saveTier(updatedTier as unknown as Record<string, unknown>, adminAuthToken);
+    if (res.success && res.data?.tier) {
+      const savedTier = normalizeTierList([res.data.tier])[0];
+      if (savedTier) {
+        setTiers((prev) =>
+          normalizeTierList(prev.map((t) => (t.id === savedTier.id ? savedTier : t)))
+        );
+      }
+    }
+    return confirmDbWrite(
+      res,
+      'Membership Tier Updated',
+      `Updated privileges and terms for ${updatedTier.name} in cPanel MySQL.`,
+      `Updated privileges and terms for ${updatedTier.name} locally (preview mode).`
+    );
   };
 
-  const createTierCMS = (newTier: MembershipTier) => {
-    setTiers((prev) => [...prev, newTier]);
-    triggerToast('Tier Created', `Added new tier package ${newTier.name}.`, 'success');
+  const createTierCMS = async (newTier: MembershipTier): Promise<DbActionResult> => {
+    setTiers((prev) => normalizeTierList([...prev, newTier]));
+    const res = await phpApi.saveTier(newTier as unknown as Record<string, unknown>, adminAuthToken);
+    if (res.success && res.data?.tier) {
+      const savedTier = normalizeTierList([res.data.tier])[0];
+      if (savedTier) {
+        setTiers((prev) =>
+          normalizeTierList(prev.map((t) => (t.id === savedTier.id ? savedTier : t)))
+        );
+      }
+    }
+    return confirmDbWrite(
+      res,
+      'Membership Tier Created',
+      `Saved new package ${newTier.name} to cPanel MySQL.`,
+      `Added new tier package ${newTier.name} locally (preview mode).`
+    );
   };
 
-  const deleteTierCMS = (tierId: string) => {
+  const deleteTierCMS = async (tierId: string): Promise<DbActionResult> => {
     if (tiers.length <= 1) {
       triggerToast('Cannot Delete', 'At least one membership tier must remain active in the system.', 'error');
-      return;
+      return { success: false, syncedToDb: false, message: 'At least one membership tier must remain active.' };
     }
     setTiers((prev) => prev.filter((t) => t.id !== tierId));
-    triggerToast('Tier Package Deleted', 'Membership tier removed from catalog.', 'info');
+    const res = await phpApi.deleteTier(tierId, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Tier Package Deleted',
+      'Membership tier permanently removed from cPanel MySQL.',
+      'Membership tier removed from local catalog (preview mode).'
+    );
   };
 
-  const deletePendingUpgrade = (id: string) => {
+  const deletePendingUpgrade = async (id: string): Promise<DbActionResult> => {
     setSubscribers((prev) => prev.filter((s) => s.id !== id && s.requestId !== id));
     if (currentUser.pendingUpgrade && (currentUser.pendingUpgrade.id === id || currentUser.pendingUpgrade.requestId === id)) {
       setCurrentUser((prev) => ({ ...prev, pendingUpgrade: null }));
     }
-    triggerToast('Upgrade Request Deleted', 'Pending tier upgrade request was removed from queue.', 'info');
+    const res = await phpApi.deletePendingUpgrade(id, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Upgrade Request Deleted',
+      'Pending tier upgrade request deleted from cPanel MySQL.',
+      'Pending tier upgrade request removed locally (preview mode).'
+    );
   };
 
-  const cascadeDeleteUserProfile = (params: {
+  const cascadeDeleteUserProfile = async (params: {
     registrationId?: string;
     subscriberId?: string;
     userId?: string;
     email?: string;
-  }) => {
+  }): Promise<DbActionResult> => {
     const cleanEmail = (params.email || '').trim().toLowerCase();
     const cleanUserId = (params.userId || '').trim();
 
@@ -3415,7 +3722,6 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       delete pendingRegPasswordsRef.current[params.registrationId];
     }
 
-    // 1. Remove matching records across all entities
     setRegistrationApplications((prev) =>
       prev.filter(
         (a) =>
@@ -3444,37 +3750,31 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       )
     );
 
-    // 2. Revoke client profile, block dashboard access, and log out if active
     revokeDeletedClientSession(
       cleanEmail,
       cleanUserId,
       'Your membership registration and KYC profile were deleted from the Admin Panel. Please create a new membership account to regain access.'
     );
 
-    // 3. Delete profile & all linked records from PHP/MySQL server
-    phpApi
-      .deleteUserProfile(
-        {
-          registrationId: params.registrationId,
-          subscriberId: params.subscriberId,
-          userId: cleanUserId || undefined,
-          email: cleanEmail || undefined,
-        },
-        adminAuthToken
-      )
-      .then((res) => {
-        if (res && !res.success) {
-          triggerToast(
-            'Server Sync Notice',
-            res.error || 'Local profile purged. Sign in to Admin Panel to finalize server deletion.',
-            'warning'
-          );
-        }
-      })
-      .catch(() => {});
+    const res = await phpApi.deleteUserProfile(
+      {
+        registrationId: params.registrationId,
+        subscriberId: params.subscriberId,
+        userId: cleanUserId || undefined,
+        email: cleanEmail || undefined,
+      },
+      adminAuthToken
+    );
+
+    return confirmDbWrite(
+      res,
+      'User Profile Deleted',
+      'User profile and linked records permanently deleted from cPanel MySQL.',
+      'User profile removed locally (preview mode).'
+    );
   };
 
-  const deleteRegistrationApplication = (id: string) => {
+  const deleteRegistrationApplication = async (id: string): Promise<DbActionResult> => {
     const targetApp = registrationApplications.find((a) => a.id === id);
     const linkedSub = targetApp
       ? subscribers.find(
@@ -3482,23 +3782,15 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       : undefined;
 
-    cascadeDeleteUserProfile({
+    return cascadeDeleteUserProfile({
       registrationId: id,
       subscriberId: linkedSub?.id,
       userId: targetApp?.userId || linkedSub?.userId,
       email: targetApp?.email || linkedSub?.email,
     });
-
-    triggerToast(
-      'Registration, KYC & Server Profile Deleted',
-      targetApp
-        ? `${targetApp.fullName.firstName} ${targetApp.fullName.lastName} (${targetApp.email}) has been deleted from the server and blocked from dashboard access.`
-        : 'Member registration and user profile permanently deleted from server.',
-      'info'
-    );
   };
 
-  const deleteSubscriber = (id: string) => {
+  const deleteSubscriber = async (id: string): Promise<DbActionResult> => {
     const targetSub = subscribers.find((s) => s.id === id || s.userId === id);
     const linkedReg = targetSub
       ? registrationApplications.find(
@@ -3506,35 +3798,49 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       : undefined;
 
-    cascadeDeleteUserProfile({
+    return cascadeDeleteUserProfile({
       registrationId: linkedReg?.id,
       subscriberId: targetSub?.id || id,
       userId: targetSub?.userId || linkedReg?.userId,
       email: targetSub?.email || linkedReg?.email,
     });
+  };
 
-    triggerToast(
-      'User Profile Permanently Deleted',
-      targetSub
-        ? `${targetSub.name} (${targetSub.email}) has been removed from the server and must register again for dashboard access.`
-        : 'Membership profile deleted from server.',
-      'info'
+  const deleteTransaction = async (txId: string): Promise<DbActionResult> => {
+    setTransactions((prev) => prev.filter((t) => t.id !== txId && t.invoiceNumber !== txId));
+    const res = await phpApi.deleteTransaction(txId, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Transaction Deleted',
+      'Transaction permanently deleted from cPanel MySQL.',
+      'Transaction record deleted locally (preview mode).'
     );
   };
 
-  const deleteTransaction = (txId: string) => {
-    setTransactions((prev) => prev.filter((t) => t.id !== txId && t.invoiceNumber !== txId));
-    triggerToast('Record Deleted', 'Transaction record has been deleted from audit log.', 'info');
-  };
-
-  const resetSupportConfig = () => {
+  const resetSupportConfig = async (): Promise<DbActionResult> => {
     setSupportConfig(DEFAULT_SUPPORT_CRYPTO_CONFIG);
-    triggerToast('Settings Reset', 'Support agent and wire coordinates reset to initial defaults.', 'success');
+    const res = await phpApi.saveSupportConfig(
+      DEFAULT_SUPPORT_CRYPTO_CONFIG as unknown as Record<string, unknown>,
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Settings Reset',
+      'Default support agent and wire coordinates saved to cPanel MySQL.',
+      'Support agent and wire coordinates reset locally (preview mode).'
+    );
   };
 
-  const refundTransaction = (txId: string) => {
+  const refundTransaction = async (txId: string): Promise<DbActionResult> => {
     setTransactions((prev) =>
-      prev.map((tx) => (tx.id === txId ? { ...tx, status: 'REFUNDED' } : tx))
+      prev.map((tx) => (tx.id === txId || tx.invoiceNumber === txId ? { ...tx, status: 'REFUNDED' } : tx))
+    );
+    const res = await phpApi.refundTransaction(txId, adminAuthToken);
+    return confirmDbWrite(
+      res,
+      'Transaction Refunded',
+      'Transaction marked REFUNDED in cPanel MySQL.',
+      'Transaction marked REFUNDED locally (preview mode).'
     );
   };
 
@@ -3571,35 +3877,150 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ]);
   };
 
-  const updateSupportConfig = (newConfig: SupportAndCryptoConfig) => {
+  const updateSupportConfig = async (newConfig: SupportAndCryptoConfig): Promise<DbActionResult> => {
     setSupportConfig(newConfig);
-    phpApi.saveConfig(newConfig as unknown as Record<string, unknown>).catch(() => {});
+    const res = await phpApi.saveSupportConfig(
+      newConfig as unknown as Record<string, unknown>,
+      adminAuthToken
+    );
+    return confirmDbWrite(
+      res,
+      'Support & Banking Coordinates Saved',
+      'Support agents, payment rails, and regional desks saved permanently to cPanel MySQL.',
+      'Support configuration saved locally (preview mode).'
+    );
   };
 
-  // Sync server configuration on mount and background poll for cross-device (phone/laptop) updates
+  const refreshAdminStateFromServer = async (): Promise<boolean> => {
+    if (!isAdminAuthenticated) return false;
+    try {
+      const res = await phpApi.getAdminState(adminAuthToken);
+      if (res && res.success) {
+        syncServerClockOffset(res.timestamp);
+        setLastServerSyncAt(
+          getSyncedNow().toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+        if (Array.isArray(res.subscribers)) {
+          setSubscribers(res.subscribers as unknown as MembershipSubscriber[]);
+        }
+        if (Array.isArray(res.registrations)) {
+          setRegistrationApplications(res.registrations as unknown as RegistrationApplication[]);
+        }
+        if (Array.isArray(res.applications)) {
+          setApplications(res.applications as unknown as LoanApplication[]);
+        }
+        if (Array.isArray(res.documents)) {
+          setDocuments(res.documents as unknown as VaultDocument[]);
+        }
+        if (Array.isArray(res.transactions)) {
+          setTransactions(res.transactions as unknown as TransactionRecord[]);
+        }
+        if (Array.isArray(res.tiers) && res.tiers.length > 0) {
+          setTiers(normalizeTierList(res.tiers));
+        }
+        return true;
+      }
+      if (res && res.reachable && res.statusCode === 401) {
+        // Admin session cookie expired on server
+        setIsAdminAuthenticated(false);
+        setAuthenticatedAdmin(null);
+        setAdminAuthToken(null);
+        localStorage.removeItem(`${STORAGE_KEY}_admin_auth`);
+        localStorage.removeItem(`${STORAGE_KEY}_admin_profile`);
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  };
+
+  // Verify admin server cookie session on mount when returning to /admin
   useEffect(() => {
-    const fetchServerConfig = async () => {
+    if (!isAdminAuthenticated) return;
+    let cancelled = false;
+    phpApi
+      .verifyAdminSession(adminAuthToken)
+      .then((res) => {
+        if (cancelled || !res) return;
+        if (res.authenticated === false) {
+          setIsAdminAuthenticated(false);
+          setAuthenticatedAdmin(null);
+          setAdminAuthToken(null);
+          localStorage.removeItem(`${STORAGE_KEY}_admin_auth`);
+          localStorage.removeItem(`${STORAGE_KEY}_admin_profile`);
+        } else if (res.authenticated && res.admin) {
+          const srvAdmin = res.admin as Record<string, unknown>;
+          setAuthenticatedAdmin({
+            id: String(srvAdmin.id || 'adm-root-1'),
+            name: String(srvAdmin.name || 'System Administrator'),
+            email: String(srvAdmin.email || ''),
+            role: (srvAdmin.role as AdminRole) || 'SUPER_ADMIN',
+            title: String(srvAdmin.title || 'Executive Officer'),
+            avatar: String(srvAdmin.avatar || 'SA'),
+            permissions: Array.isArray(srvAdmin.permissions) ? (srvAdmin.permissions as string[]) : ['ALL'],
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Cross-device (laptop <-> phone) live MySQL hydration for public site content & tiers
+  useEffect(() => {
+    const fetchSiteState = async () => {
       try {
-        const res = await phpApi.getConfig();
-        if (res && res.config) {
-          if (res.config.supportConfig) {
-            setSupportConfig((prev) => ({ ...prev, ...res.config.supportConfig }));
-          }
-          if (res.config.homepageCMS) {
-            setHomepageCMS(res.config.homepageCMS);
-          }
-          if (res.config.siteBranding) {
-            setSiteBranding((prev) => ({ ...prev, ...res.config.siteBranding }));
-          }
+        const res = await phpApi.getSiteState();
+        if (!res) return;
+        syncServerClockOffset(res.timestamp);
+        if (res.supportConfig && typeof res.supportConfig === 'object') {
+          setSupportConfig((prev) => ({
+            ...prev,
+            ...(res.supportConfig as Partial<SupportAndCryptoConfig>),
+          }));
+        }
+        if (res.homepageCMS && typeof res.homepageCMS === 'object') {
+          setHomepageCMS((prev) => ({
+            ...prev,
+            ...(res.homepageCMS as Partial<HomepageCMSContent>),
+          }));
+        }
+        if (res.siteBranding && typeof res.siteBranding === 'object') {
+          setSiteBranding((prev) => ({
+            ...prev,
+            ...(res.siteBranding as Partial<SiteBranding>),
+          }));
+        }
+        if (Array.isArray(res.tiers) && res.tiers.length > 0) {
+          setTiers(normalizeTierList(res.tiers));
+        }
+        if (Array.isArray(res.instruments) && res.instruments.length > 0) {
+          setInstruments(res.instruments as unknown as FinancialInstrument[]);
         }
       } catch {
         // ignore
       }
     };
-    fetchServerConfig();
-    const interval = setInterval(fetchServerConfig, 8000);
+
+    fetchSiteState();
+    const interval = setInterval(fetchSiteState, 8000);
     return () => clearInterval(interval);
   }, []);
+
+  // Cross-device (laptop <-> phone) live MySQL hydration for authenticated Admin Panel records
+  useEffect(() => {
+    if (!isAdminAuthenticated) return;
+    refreshAdminStateFromServer();
+    const interval = setInterval(() => {
+      refreshAdminStateFromServer();
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [isAdminAuthenticated, adminAuthToken, currentView]);
 
   const openLoanWizardWithInstrument = (instrumentId?: string, amount?: number) => {
     if (instrumentId) setPreselectedInstrumentId(instrumentId);
@@ -3734,6 +4155,8 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         authenticatedAdmin,
         adminLogin,
         adminLogout,
+        refreshAdminStateFromServer,
+        lastServerSyncAt,
         showAdminLoginModal,
         setShowAdminLoginModal,
       }}

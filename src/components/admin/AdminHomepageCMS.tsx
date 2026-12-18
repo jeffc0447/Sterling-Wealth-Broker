@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useBroker } from '../../context/BrokerContext';
 import { HomepageCMSContent } from '../../types';
 import {
@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   HelpCircle,
   Tag,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminHomepageCMS: React.FC = () => {
@@ -20,33 +22,77 @@ export const AdminHomepageCMS: React.FC = () => {
     navigateToPublicPage,
   } = useBroker();
 
-  const [formData, setFormData] = useState<HomepageCMSContent>(() =>
+  const [formData, setRawFormData] = useState<HomepageCMSContent>(() =>
     JSON.parse(JSON.stringify(homepageCMS))
   );
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<
     'hero' | 'metrics' | 'trust' | 'howItWorks' | 'pricing'
   >('hero');
-  const [showSavedFeedback, setShowSavedFeedback] = useState(false);
+  const [dbFeedback, setDbFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateHomepageCMS(formData);
-    setShowSavedFeedback(true);
-    setTimeout(() => setShowSavedFeedback(false), 3500);
+  const setFormData = (updater: HomepageCMSContent) => {
+    setIsDirty(true);
+    setRawFormData(updater);
   };
 
-  const handleReset = () => {
+  useEffect(() => {
+    if (!isDirty && !isSaving) {
+      setRawFormData(JSON.parse(JSON.stringify(homepageCMS)));
+    }
+  }, [homepageCMS, isDirty, isSaving]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+    setDbFeedback(null);
+    const res = await updateHomepageCMS(formData);
+    setIsSaving(false);
+
+    if (res.success) {
+      setIsDirty(false);
+      setDbFeedback({
+        type: 'success',
+        text: res.syncedToDb
+          ? 'Homepage CMS saved directly to cPanel MySQL database and synchronized live across laptop & mobile views.'
+          : res.message,
+      });
+      setTimeout(() => setDbFeedback(null), 4500);
+    } else {
+      setDbFeedback({
+        type: 'error',
+        text: res.message || 'Failed to save Homepage CMS to cPanel database.',
+      });
+    }
+  };
+
+  const handleReset = async () => {
     if (
       window.confirm(
         'Reset all homepage marketing copy to original institutional defaults?'
       )
     ) {
-      resetHomepageCMSToDefaults();
-      setTimeout(() => {
-        setFormData(JSON.parse(JSON.stringify(homepageCMS)));
-        setShowSavedFeedback(true);
-        setTimeout(() => setShowSavedFeedback(false), 3000);
-      }, 50);
+      setIsSaving(true);
+      setDbFeedback(null);
+      const res = await resetHomepageCMSToDefaults();
+      setIsSaving(false);
+
+      if (res.success) {
+        setIsDirty(false);
+        setDbFeedback({
+          type: 'success',
+          text: res.syncedToDb
+            ? 'Homepage defaults restored and written to cPanel MySQL database.'
+            : res.message,
+        });
+        setTimeout(() => setDbFeedback(null), 4000);
+      } else {
+        setDbFeedback({
+          type: 'error',
+          text: res.message || 'Failed to reset Homepage CMS in cPanel database.',
+        });
+      }
     }
   };
 
@@ -134,9 +180,10 @@ export const AdminHomepageCMS: React.FC = () => {
             <button
               type="button"
               onClick={handleReset}
-              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
+              disabled={isSaving}
+              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3.5 h-3.5 ${isSaving ? 'animate-spin' : ''}`} />
               <span>Reset Defaults</span>
             </button>
             <button
@@ -150,12 +197,20 @@ export const AdminHomepageCMS: React.FC = () => {
           </div>
         </div>
 
-        {showSavedFeedback && (
-          <div className="mt-4 p-3 bg-emerald-950/80 border border-emerald-500/50 rounded-xl text-xs text-emerald-300 flex items-center gap-2 animate-in fade-in duration-200">
-            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              <strong>Homepage CMS Published!</strong> All changes are active and synchronized across public visitors and conversion funnels.
-            </span>
+        {dbFeedback && (
+          <div
+            className={`mt-4 p-3 rounded-xl text-xs flex items-center gap-2 animate-in fade-in duration-200 ${
+              dbFeedback.type === 'success'
+                ? 'bg-emerald-950/80 border border-emerald-500/50 text-emerald-300'
+                : 'bg-rose-950/80 border border-rose-500/50 text-rose-200'
+            }`}
+          >
+            {dbFeedback.type === 'success' ? (
+              <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span>{dbFeedback.text}</span>
           </div>
         )}
       </div>
@@ -846,15 +901,16 @@ export const AdminHomepageCMS: React.FC = () => {
         <div className="flex items-center justify-between pt-2">
           <span className="text-xs text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            All copy is stored persistently in localStorage and context memory.
+            All copy is written directly to the cPanel MySQL database and synchronized across mobile and desktop devices.
           </span>
 
           <button
             type="submit"
-            className="px-6 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-colors shadow-lg shadow-amber-500/20 flex items-center gap-2 cursor-pointer"
+            disabled={isSaving}
+            className="px-6 py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold rounded-xl text-xs transition-colors shadow-lg shadow-amber-500/20 flex items-center gap-2 cursor-pointer"
           >
-            <Save className="w-4 h-4" />
-            <span>Save & Publish Live Homepage Copy</span>
+            {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>{isSaving ? 'Saving to Database...' : 'Save & Publish Live Homepage Copy'}</span>
           </button>
         </div>
       </form>

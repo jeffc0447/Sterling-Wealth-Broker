@@ -9,6 +9,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
+Database::ensureRuntimeSchema($pdo);
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'login');
 $input = getJsonInput();
 
@@ -95,9 +96,9 @@ switch ($action) {
         $phone = trim($input['phone'] ?? ($_POST['phone'] ?? ''));
         $company = trim($input['company'] ?? ($_POST['company'] ?? ''));
         $rawTier = $input['tier'] ?? ($_POST['tier'] ?? null);
-        $allowedTiers = ['silver', 'gold', 'platinum', 'diamond'];
-        $chosenTier = (is_string($rawTier) && in_array(strtolower(trim($rawTier)), $allowedTiers, true))
-            ? strtolower(trim($rawTier))
+        $cleanTier = is_string($rawTier) ? strtolower(trim($rawTier)) : '';
+        $chosenTier = ($cleanTier !== '' && preg_match('/^[a-z0-9_-]{2,48}$/', $cleanTier))
+            ? $cleanTier
             : null;
 
         if (empty($name) || empty($email)) {
@@ -171,52 +172,61 @@ switch ($action) {
         if (is_array($kycReg)) {
             $regId = trim((string)($kycReg['id'] ?? ('REG-' . date('Y') . '-' . rand(1000, 9999))));
             $loanReason = trim((string)($kycReg['loanReason'] ?? 'Institutional facility inquiry'));
+            $desiredAmount = floatval($kycReg['desiredAmount'] ?? 250000.00);
+            $creditScore = trim((string)($kycReg['creditScore'] ?? '780+ Tier-1'));
+            $emailVerified = !isset($kycReg['emailVerified']) || !empty($kycReg['emailVerified']) ? 1 : 0;
+            $otpCode = isset($kycReg['otpCode']) ? trim((string)$kycReg['otpCode']) : null;
+            $dossierPayload = array_merge($kycReg, [
+                'id'            => $regId,
+                'userId'        => $userId,
+                'fullName'      => $name,
+                'email'         => $email,
+                'phone'         => $phone,
+                'company'       => $company,
+                'selectedTier'  => $assignedTier,
+                'desiredAmount' => $desiredAmount,
+                'loanPurpose'   => $loanReason,
+                'creditScore'   => $creditScore,
+                'status'        => 'APPROVED',
+            ]);
+            $dossierJson = json_encode($dossierPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
             try {
                 $stmtReg = $pdo->prepare('
                     INSERT INTO registration_applications (
                         id, user_id, full_name, email, phone, company, selected_tier,
-                        desired_amount, loan_purpose, credit_score, submission_date, status, notes
+                        desired_amount, loan_purpose, credit_score, submission_date, status, notes,
+                        email_verified, otp_code, dossier_json
                     ) VALUES (
                         :id, :uid, :fname, :email, :phone, :company, :tier,
-                        250000.00, :purpose, "780+ Tier-1", :sdate, "APPROVED", :notes
+                        :damt, :purpose, :cscore, :sdate, "APPROVED", :notes,
+                        :everified, :otp, :dossier
                     )
-                    ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), selected_tier = VALUES(selected_tier), status = "APPROVED"
+                    ON DUPLICATE KEY UPDATE
+                        user_id = VALUES(user_id),
+                        selected_tier = VALUES(selected_tier),
+                        status = "APPROVED",
+                        dossier_json = VALUES(dossier_json)
                 ');
                 $stmtReg->execute([
-                    ':id'      => $regId,
-                    ':uid'     => $userId,
-                    ':fname'   => $name,
-                    ':email'   => $email,
-                    ':phone'   => $phone,
-                    ':company' => $company,
-                    ':tier'    => $assignedTier,
-                    ':purpose' => $loanReason,
-                    ':sdate'   => date('Y-m-d H:i:s'),
-                    ':notes'   => 'KYC dossier automatically approved and activated by system.',
+                    ':id'        => $regId,
+                    ':uid'       => $userId,
+                    ':fname'     => $name,
+                    ':email'     => $email,
+                    ':phone'     => $phone,
+                    ':company'   => $company,
+                    ':tier'      => $assignedTier,
+                    ':damt'      => $desiredAmount,
+                    ':purpose'   => $loanReason,
+                    ':cscore'    => $creditScore,
+                    ':sdate'     => date('Y-m-d H:i:s'),
+                    ':notes'     => 'KYC dossier automatically approved and activated by system.',
+                    ':everified' => $emailVerified,
+                    ':otp'       => $otpCode,
+                    ':dossier'   => $dossierJson,
                 ]);
             } catch (Exception $e) {
-                try {
-                    $stmtRegLegacy = $pdo->prepare('
-                        INSERT INTO registration_applications (
-                            id, full_name, email, phone, company, selected_tier,
-                            desired_amount, loan_purpose, credit_score, submission_date, status, notes
-                        ) VALUES (
-                            :id, :fname, :email, :phone, :company, :tier,
-                            250000.00, :purpose, "780+ Tier-1", :sdate, "APPROVED", :notes
-                        )
-                    ');
-                    $stmtRegLegacy->execute([
-                        ':id'      => $regId,
-                        ':fname'   => $name,
-                        ':email'   => $email,
-                        ':phone'   => $phone,
-                        ':company' => $company,
-                        ':tier'    => $assignedTier,
-                        ':purpose' => $loanReason,
-                        ':sdate'   => date('Y-m-d H:i:s'),
-                        ':notes'   => 'KYC dossier automatically approved and activated by system.',
-                    ]);
-                } catch (Exception $ignored) {}
+                error_log('registration_applications insert warning: ' . $e->getMessage());
             }
 
             if (!empty($kycReg['kycDocument']) && is_array($kycReg['kycDocument'])) {
@@ -303,7 +313,7 @@ switch ($action) {
             [
                 'registrationId' => $userId,
                 'tierName'       => $chosenTier !== null
-                    ? "{$chosenTierLabel} (Pending Customer Care Review)"
+                    ? "{$assignedTierName} (Activated)"
                     : 'No Tier Selected Yet (Choose After Sign-Up)',
             ],
             $userId
@@ -444,6 +454,18 @@ switch ($action) {
             'message'     => 'Membership dates updated successfully.',
             'renewalDate' => $renewalDate,
             'termStart'   => $termStart,
+        ]);
+        break;
+
+    case 'verify_admin_session':
+        $admin = getAuthenticatedAdmin($pdo);
+        if (!$admin) {
+            clearSessionCookie('swb_admin_session');
+            sendJson(['authenticated' => false, 'admin' => null]);
+        }
+        sendJson([
+            'authenticated' => true,
+            'admin'         => $admin,
         ]);
         break;
 

@@ -25,18 +25,19 @@ export const AdminLoginModal: React.FC = () => {
 
   if (!showAdminLoginModal) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setIsLoading(true);
 
-    setTimeout(() => {
-      const success = adminLogin(email, password);
-      setIsLoading(false);
+    try {
+      const success = await adminLogin(email, password);
       if (!success) {
         setErrorMsg('Invalid administrative credentials. Please verify your email and password.');
       }
-    }, 600);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (

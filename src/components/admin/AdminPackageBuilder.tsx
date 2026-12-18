@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useBroker } from '../../context/BrokerContext';
 import { MembershipTier } from '../../types';
-import { PackagePlus, Edit2, Check, Clock, ShieldCheck, DollarSign, Plus, Trash2, ListChecks, AlertTriangle } from 'lucide-react';
+import { PackagePlus, Edit2, Check, Plus, Trash2, ListChecks, AlertTriangle, AlertCircle, Loader2 } from 'lucide-react';
 
 export const AdminPackageBuilder: React.FC = () => {
   const { tiers, updateTierCMS, createTierCMS, deleteTierCMS } = useBroker();
@@ -9,8 +9,11 @@ export const AdminPackageBuilder: React.FC = () => {
   const [newPrivilegeText, setNewPrivilegeText] = useState('');
   const [tierToDelete, setTierToDelete] = useState<MembershipTier | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleEditClick = (tier: MembershipTier) => {
+    setErrorNotice(null);
     setEditingTier({ ...tier, features: [...tier.features] });
     setNewPrivilegeText('');
   };
@@ -39,15 +42,28 @@ export const AdminPackageBuilder: React.FC = () => {
     setEditingTier({ ...editingTier, features: updated });
   };
 
-  const handleDeleteTier = (tier: MembershipTier) => {
-    deleteTierCMS(tier.id);
-    setTierToDelete(null);
-    if (editingTier?.id === tier.id) setEditingTier(null);
-    setSuccessNotice(`Deleted membership package "${tier.name}" successfully.`);
-    setTimeout(() => setSuccessNotice(null), 3000);
+  const handleDeleteTier = async (tier: MembershipTier) => {
+    setIsSaving(true);
+    setErrorNotice(null);
+    const res = await deleteTierCMS(tier.id);
+    setIsSaving(false);
+
+    if (res.success) {
+      setTierToDelete(null);
+      if (editingTier?.id === tier.id) setEditingTier(null);
+      setSuccessNotice(
+        res.syncedToDb
+          ? `Deleted membership package "${tier.name}" from cPanel MySQL database.`
+          : res.message
+      );
+      setTimeout(() => setSuccessNotice(null), 4000);
+    } else {
+      setErrorNotice(res.message || `Failed to delete "${tier.name}" from database.`);
+    }
   };
 
   const handleCreateNewClick = () => {
+    setErrorNotice(null);
     const newTier: MembershipTier = {
       id: `tier-${Date.now().toString().slice(-4)}` as any,
       name: 'Custom Corporate Club',
@@ -75,21 +91,29 @@ export const AdminPackageBuilder: React.FC = () => {
     setEditingTier(newTier);
   };
 
-  const handleSaveTier = (e: React.FormEvent) => {
+  const handleSaveTier = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTier) return;
 
+    setIsSaving(true);
+    setErrorNotice(null);
     const exists = tiers.some((t) => t.id === editingTier.id);
-    if (exists) {
-      updateTierCMS(editingTier);
-      setSuccessNotice(`Updated ${editingTier.name} package successfully.`);
-    } else {
-      createTierCMS(editingTier);
-      setSuccessNotice(`Created new tier ${editingTier.name} successfully.`);
-    }
+    const res = exists
+      ? await updateTierCMS(editingTier)
+      : await createTierCMS(editingTier);
+    setIsSaving(false);
 
-    setEditingTier(null);
-    setTimeout(() => setSuccessNotice(null), 3000);
+    if (res.success) {
+      setSuccessNotice(
+        res.syncedToDb
+          ? `${exists ? 'Updated' : 'Created'} tier "${editingTier.name}" in cPanel MySQL database.`
+          : res.message
+      );
+      setEditingTier(null);
+      setTimeout(() => setSuccessNotice(null), 4000);
+    } else {
+      setErrorNotice(res.message || 'Failed to save tier configuration to database.');
+    }
   };
 
   return (
@@ -118,8 +142,15 @@ export const AdminPackageBuilder: React.FC = () => {
 
         {successNotice && (
           <div className="mt-4 p-3 bg-emerald-950/70 border border-emerald-500/40 rounded-xl text-xs text-emerald-400 flex items-center gap-2">
-            <Check className="w-4 h-4" />
+            <Check className="w-4 h-4 shrink-0" />
             <span>{successNotice}</span>
+          </div>
+        )}
+
+        {errorNotice && !editingTier && !tierToDelete && (
+          <div className="mt-4 p-3 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{errorNotice}</span>
           </div>
         )}
       </div>
@@ -216,21 +247,30 @@ export const AdminPackageBuilder: React.FC = () => {
               This action will remove this tier package from the client portal and pricing matrix. Any profiles or packages created in error will be purged from the active catalogue.
             </p>
 
+            {errorNotice && (
+              <div className="p-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{errorNotice}</span>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => setTierToDelete(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs"
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => handleDeleteTier(tierToDelete)}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Confirm Delete Package</span>
+                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>{isSaving ? 'Deleting...' : 'Confirm Delete Package'}</span>
               </button>
             </div>
           </div>
@@ -407,7 +447,7 @@ export const AdminPackageBuilder: React.FC = () => {
               </div>
 
               {/* Toggles */}
-              <div className="flex gap-6 pt-2 text-xs text-slate-300">
+              <div className="flex flex-wrap gap-6 pt-2 text-xs text-slate-300">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -427,15 +467,33 @@ export const AdminPackageBuilder: React.FC = () => {
                   />
                   <span>Priority Syndicate Fast-Track</span>
                 </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingTier.isPopular)}
+                    onChange={(e) => setEditingTier({ ...editingTier, isPopular: e.target.checked })}
+                    className="rounded text-amber-500 focus:ring-0"
+                  />
+                  <span>Highlight as Most Popular Package</span>
+                </label>
               </div>
+
+              {errorNotice && (
+                <div className="p-3 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{errorNotice}</span>
+                </div>
+              )}
 
               <div className="flex items-center justify-between pt-4 border-t border-slate-800">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => {
                     setTierToDelete(editingTier);
                   }}
-                  className="px-3.5 py-2 bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
+                  className="px-3.5 py-2 bg-rose-950/60 hover:bg-rose-900 disabled:opacity-50 border border-rose-500/40 text-rose-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete Package</span>
@@ -444,16 +502,19 @@ export const AdminPackageBuilder: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={() => setEditingTier(null)}
-                    className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs"
+                    className="px-4 py-2 bg-slate-800 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-xl text-xs transition-colors shadow-md shadow-amber-500/20"
+                    disabled={isSaving}
+                    className="px-6 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl text-xs transition-colors shadow-md shadow-amber-500/20 flex items-center gap-1.5"
                   >
-                    Save Tier Configuration
+                    {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{isSaving ? 'Saving to Database...' : 'Save Tier Configuration'}</span>
                   </button>
                 </div>
               </div>

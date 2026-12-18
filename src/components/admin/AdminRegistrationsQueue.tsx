@@ -14,19 +14,22 @@ import {
   Award,
   ChevronRight,
   Trash2,
-  AlertTriangle,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { useBroker } from '../../context/BrokerContext';
 import { RegistrationApplication } from '../../types';
 import { AdminMemberReviewModal } from './AdminMemberReviewModal';
 
 export const AdminRegistrationsQueue: React.FC = () => {
-  const { registrationApplications, activeAdminRole, deleteRegistrationApplication, triggerToast } = useBroker();
+  const { registrationApplications, deleteRegistrationApplication } = useBroker();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [selectedApp, setSelectedApp] = useState<RegistrationApplication | null>(null);
   const [appToDelete, setAppToDelete] = useState<RegistrationApplication | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Filter applications
   const filteredApps = registrationApplications.filter((app) => {
@@ -334,24 +337,43 @@ export const AdminRegistrationsQueue: React.FC = () => {
                 Are you sure you want to permanently delete this applicant's membership registration, KYC records, and server profile? The user will immediately lose all access to their client dashboard and cannot log back in unless they register a new membership account.
               </p>
 
+              {deleteError && (
+                <div className="p-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setAppToDelete(null)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs"
+                  disabled={isDeleting}
+                  onClick={() => {
+                    setAppToDelete(null);
+                    setDeleteError(null);
+                  }}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    deleteRegistrationApplication(appToDelete.id);
-                    setAppToDelete(null);
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    setIsDeleting(true);
+                    setDeleteError(null);
+                    const res = await deleteRegistrationApplication(appToDelete.id);
+                    setIsDeleting(false);
+                    if (res.success) {
+                      setAppToDelete(null);
+                    } else {
+                      setDeleteError(res.message || 'Failed to delete registration profile from database.');
+                    }
                   }}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Profile & KYC</span>
+                  {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  <span>{isDeleting ? 'Deleting...' : 'Delete Profile & KYC'}</span>
                 </button>
               </div>
             </div>

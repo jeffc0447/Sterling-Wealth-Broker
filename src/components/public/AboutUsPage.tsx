@@ -21,7 +21,7 @@ import {
 import { useBroker } from '../../context/BrokerContext';
 
 export const AboutUsPage: React.FC = () => {
-  const { openRegistrationWithTier, navigateToPublicPage } = useBroker();
+  const { tiers, openRegistrationWithTier, navigateToPublicPage } = useBroker();
 
   const leadershipTeam = [
     {
@@ -567,136 +567,95 @@ export const AboutUsPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Silver */}
-            <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between space-y-4">
-              <div>
-                <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">
-                  Category: Personal Loan
-                </span>
-                <h3 className="font-display text-lg font-bold text-white mt-1">Silver Access</h3>
-                <div className="text-2xl font-bold font-display text-white mt-2">$450</div>
-                <div className="text-xs text-emerald-400 font-mono mt-1">Ceiling: Up to $100,000</div>
-                <ul className="mt-4 space-y-2 text-xs text-slate-400">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>24–48h Underwriting Turnaround</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Unsecured personal credit lines</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Dedicated loan officer support</span>
-                  </li>
-                </ul>
-              </div>
-              <button
-                onClick={() => openRegistrationWithTier('silver')}
-                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-semibold text-xs transition cursor-pointer"
-              >
-                Select Silver
-              </button>
-            </div>
-
-            {/* Gold */}
-            <div className="p-6 rounded-2xl bg-slate-950 border border-emerald-500/50 shadow-lg shadow-emerald-500/10 flex flex-col justify-between space-y-4 relative">
-              <span className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold uppercase tracking-wider">
-                Popular
-              </span>
-              <div>
-                <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider block">
-                  Category: Business Loan
-                </span>
-                <h3 className="font-display text-lg font-bold text-white mt-1">Gold Executive</h3>
-                <div className="text-2xl font-bold font-display text-white mt-2">$1,450</div>
-                <div className="text-xs text-emerald-400 font-mono mt-1">Ceiling: Up to $500,000</div>
-                <ul className="mt-4 space-y-2 text-xs text-slate-400">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Guaranteed 24-Hour Review SLA</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Revolving commercial credit line</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Direct Senior Underwriter desk</span>
-                  </li>
-                </ul>
-              </div>
-              <button
-                onClick={() => openRegistrationWithTier('gold')}
-                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition shadow-md shadow-emerald-500/20 cursor-pointer"
-              >
-                Select Gold
-              </button>
-            </div>
-
-            {/* Platinum */}
-            <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between space-y-4">
-              <div>
-                <span className="text-[10px] font-mono text-indigo-400 uppercase tracking-wider block">
-                  Category: Business Loan
-                </span>
-                <h3 className="font-display text-lg font-bold text-white mt-1">Platinum Prestige</h3>
-                <div className="text-2xl font-bold font-display text-white mt-2">$3,850</div>
-                <div className="text-xs text-emerald-400 font-mono mt-1">Ceiling: Up to $2,500,000</div>
-                <ul className="mt-4 space-y-2 text-xs text-slate-400">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Same-Day Executive Term Sheet</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Wholesale bank APR discount (-1.75%)</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Encrypted Direct Broker Chat</span>
-                  </li>
-                </ul>
-              </div>
-              <button
-                onClick={() => openRegistrationWithTier('platinum')}
-                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-semibold text-xs transition cursor-pointer"
-              >
-                Select Platinum
-              </button>
-            </div>
-
-            {/* Diamond */}
-            <div className="p-6 rounded-2xl bg-slate-950 border border-amber-500/30 flex flex-col justify-between space-y-4">
-              <div>
-                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block">
-                  Financial Instruments
-                </span>
-                <h3 className="font-display text-lg font-bold text-white mt-1">Diamond Syndicate</h3>
-                <div className="text-2xl font-bold font-display text-white mt-2">$8,900</div>
-                <div className="text-xs text-amber-400 font-mono mt-1">Ceiling: $15,000,000+</div>
-                <ul className="mt-4 space-y-2 text-xs text-slate-400">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Standby Letters of Credit (SBLC) & BG</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Managing Director desk direct dial</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Securities-backed non-purpose credit</span>
-                  </li>
-                </ul>
-              </div>
-              <button
-                onClick={() => openRegistrationWithTier('diamond')}
-                className="w-full py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold text-xs transition cursor-pointer"
-              >
-                Select Diamond
-              </button>
-            </div>
+            {tiers.map((tier) => {
+              const isGold = tier.isPopular || tier.id === 'gold';
+              const isDiamond = tier.id === 'diamond';
+              return (
+                <div
+                  key={tier.id}
+                  className={`p-6 rounded-2xl bg-slate-950 flex flex-col justify-between space-y-4 relative border ${
+                    isGold
+                      ? 'border-emerald-500/50 shadow-lg shadow-emerald-500/10'
+                      : isDiamond
+                      ? 'border-amber-500/30'
+                      : 'border-slate-800'
+                  }`}
+                >
+                  {isGold && (
+                    <span className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold uppercase tracking-wider">
+                      Popular
+                    </span>
+                  )}
+                  <div>
+                    <span
+                      className={`text-[10px] font-mono uppercase tracking-wider block ${
+                        isGold
+                          ? 'text-emerald-400'
+                          : isDiamond
+                          ? 'text-amber-400'
+                          : tier.id === 'platinum'
+                          ? 'text-indigo-400'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {tier.badge}
+                    </span>
+                    <h3 className="font-display text-lg font-bold text-white mt-1">{tier.name}</h3>
+                    <div className="text-2xl font-bold font-display text-white mt-2">
+                      ${tier.price.toLocaleString()}{' '}
+                      <span className="text-xs text-slate-400 font-normal">/{tier.period}</span>
+                    </div>
+                    <div
+                      className={`text-xs font-mono mt-1 ${
+                        isDiamond ? 'text-amber-400' : 'text-emerald-400'
+                      }`}
+                    >
+                      Ceiling: Up to ${tier.maxLoanLimit.toLocaleString()}
+                    </div>
+                    <ul className="mt-4 space-y-2 text-xs text-slate-400">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isDiamond ? 'text-amber-400' : 'text-emerald-400'
+                          }`}
+                        />
+                        <span>{tier.processingSLA} Underwriting SLA</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isDiamond ? 'text-amber-400' : 'text-emerald-400'
+                          }`}
+                        />
+                        <span>Wholesale APR discount (-{tier.aprDiscount}%)</span>
+                      </li>
+                      {tier.features.slice(0, 2).map((feat, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <CheckCircle2
+                            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                              isDiamond ? 'text-amber-400' : 'text-emerald-400'
+                            }`}
+                          />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <button
+                    onClick={() => openRegistrationWithTier(tier.id)}
+                    className={`w-full py-2.5 rounded-xl font-semibold text-xs transition cursor-pointer ${
+                      isGold
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                        : isDiamond
+                        ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700'
+                    }`}
+                  >
+                    Select {tier.name}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>

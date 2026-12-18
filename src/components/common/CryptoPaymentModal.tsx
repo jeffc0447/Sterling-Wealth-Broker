@@ -189,7 +189,7 @@ export const CryptoPaymentModal: React.FC<CryptoPaymentModalProps> = ({
         ? `${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`
         : `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
 
-    const inv = `INV-SWB-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const inv = `INV-SWB-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     setGeneratedTxHash(hash);
     setGeneratedInvoiceNum(inv);
 

@@ -21,6 +21,7 @@ import {
   Mail,
   Palette,
 } from 'lucide-react';
+import { LiveDateTimeBadge } from '../common/LiveDateTimeBadge';
 
 export const AdminHeader: React.FC = () => {
   const {
@@ -198,6 +199,11 @@ export const AdminHeader: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
+            <LiveDateTimeBadge
+              variant="card"
+              label="Admin Desk Date"
+            />
+
             {/* Quick RBAC Role Switcher */}
             <div className="flex items-center gap-2.5 bg-slate-950 border border-slate-800 p-2 rounded-xl">
               <span className="text-xs text-slate-400 pl-1">Switch RBAC Persona:</span>

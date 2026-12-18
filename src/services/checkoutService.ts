@@ -174,9 +174,12 @@ export async function simulateServerCheckoutApi(params: {
     country: params.formData.country.trim(),
   };
 
-  const invoiceNum = `INV-SWB-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+  const currentYear = new Date().getFullYear();
+  const invoiceNum = `INV-SWB-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`;
   const txnId = `TXN-STR-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
   const cardDigits = params.formData.cardNumber.replace(/\D/g, '').slice(-4) || '9821';
+  const nowObj = new Date();
+  const formattedNow = `${nowObj.getFullYear()}-${String(nowObj.getMonth() + 1).padStart(2, '0')}-${String(nowObj.getDate()).padStart(2, '0')} ${String(nowObj.getHours()).padStart(2, '0')}:${String(nowObj.getMinutes()).padStart(2, '0')}`;
 
   const transaction: TransactionRecord = {
     id: `tx-${Date.now().toString().slice(-4)}`,
@@ -189,7 +192,7 @@ export async function simulateServerCheckoutApi(params: {
     currency: 'USD',
     paymentMethod: params.paymentMethod || 'STRIPE_CARD',
     status: 'COMPLETED',
-    date: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    date: formattedNow,
     receiptUrl: `#receipt-${invoiceNum}`,
     txHash: `ch_${Date.now().toString(36)}`,
     billingAddress,

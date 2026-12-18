@@ -25,13 +25,18 @@ export const ClientMembershipPlans: React.FC = () => {
     instruments,
   } = useBroker();
 
-  // Group tiers
-  const silverTier = tiers.find((t) => t.id === 'silver') || tiers[0];
-  const goldTier = tiers.find((t) => t.id === 'gold') || tiers[1];
-  const platinumTier = tiers.find((t) => t.id === 'platinum') || tiers[2];
-  const diamondTier = tiers.find((t) => t.id === 'diamond') || tiers[3];
+  // Group tiers dynamically so all live/custom packages always stay up to date
+  const silverTier = tiers.find((t) => t.id === 'silver') || null;
+  const businessTiers = silverTier
+    ? tiers.filter((t) => t.id !== silverTier.id)
+    : tiers;
 
-  const businessTiers = [goldTier, platinumTier, diamondTier].filter(Boolean);
+  const minBusinessLimit = businessTiers.length > 0
+    ? Math.min(...businessTiers.map((t) => t.maxLoanLimit))
+    : 250000;
+  const maxBusinessLimit = businessTiers.length > 0
+    ? Math.max(...businessTiers.map((t) => t.maxLoanLimit))
+    : 15000000;
 
   const handleSelectTier = (tier: MembershipTier) => {
     setSelectedCheckoutTier(tier);
@@ -79,6 +84,7 @@ export const ClientMembershipPlans: React.FC = () => {
       {/* =========================================================
          GROUP 1: PERSONAL LOAN (SILVER MEMBERSHIP PACKAGE)
          ========================================================= */}
+      {silverTier && (
       <div className="space-y-4">
         <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
           <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
@@ -89,7 +95,7 @@ export const ClientMembershipPlans: React.FC = () => {
               PERSONAL LOAN
             </h3>
             <p className="text-xs text-slate-400">
-              Personal Macro and Silver Access Tier ($10,000 – $50,000 Borrowing Capacity)
+              {silverTier.name} Tier (${(personalInstrument?.minAmount || 10000).toLocaleString()} – ${silverTier.maxLoanLimit.toLocaleString()} Borrowing Capacity)
             </p>
           </div>
         </div>
@@ -180,7 +186,7 @@ export const ClientMembershipPlans: React.FC = () => {
                     onClick={() => handleSelectTier(silverTier)}
                     className="w-full sm:w-auto px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition cursor-pointer"
                   >
-                    <span>Pay &amp; Select Personal Loan (Silver)</span>
+                    <span>Pay &amp; Select {silverTier.name}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -195,31 +201,33 @@ export const ClientMembershipPlans: React.FC = () => {
                 Matched Facility
               </span>
               <h4 className="text-base font-bold text-white font-display">
-                Executive Personal Credit Facility
+                {personalInstrument?.title || 'Executive Personal Credit Facility'}
               </h4>
               <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Single-signature liquidity from SoFi Institutional, Marcus by Goldman, and Discover Premier.
+                Single-signature liquidity from {(personalInstrument?.partnerLenders || ['SoFi Institutional', 'Marcus by Goldman', 'Discover Premier']).join(', ')}.
               </p>
 
               <div className="mt-4 p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Limit:</span>
-                  <span className="font-semibold text-white">$10,000 – $50,000</span>
+                  <span className="font-semibold text-white">
+                    ${(personalInstrument?.minAmount || 10000).toLocaleString()} – ${(personalInstrument?.maxAmount || silverTier.maxLoanLimit).toLocaleString()}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Indicative Rate:</span>
-                  <span className="font-semibold text-emerald-400">7.20% - 11.50%</span>
+                  <span className="font-semibold text-emerald-400">{personalInstrument?.aprRange || '7.20% - 11.50%'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Tenure:</span>
-                  <span className="text-white">24 to 60 Months Fixed</span>
+                  <span className="text-white">{personalInstrument?.termOptions || '24 to 60 Months Fixed'}</span>
                 </div>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => openLoanWizardWithInstrument(personalInstrument?.id, 35000)}
+              onClick={() => openLoanWizardWithInstrument(personalInstrument?.id, Math.min(35000, silverTier.maxLoanLimit))}
               className="mt-6 w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
               <span>Apply for Personal Credit Facility</span>
@@ -228,10 +236,12 @@ export const ClientMembershipPlans: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* =========================================================
-         GROUP 2: BUSINESS LOAN (GOLD, PLATINUM & DIAMOND PACKAGES)
+         GROUP 2: BUSINESS LOAN & INSTITUTIONAL PACKAGES
          ========================================================= */}
+      {businessTiers.length > 0 && (
       <div className="space-y-4 pt-4">
         <div className="flex items-center gap-2.5 pb-2 border-b border-slate-800">
           <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center justify-center">
@@ -239,10 +249,10 @@ export const ClientMembershipPlans: React.FC = () => {
           </div>
           <div>
             <h3 className="font-display text-lg font-bold text-white tracking-wide">
-              BUSINESS LOAN
+              BUSINESS &amp; INSTITUTIONAL PACKAGES
             </h3>
             <p className="text-xs text-slate-400">
-              Gold Executive, Platinum Prestige & Diamond Syndicate Packages ($250,000 to $15,000,000+)
+              {businessTiers.map((t) => t.name).join(', ')} (${minBusinessLimit.toLocaleString()} to ${maxBusinessLimit.toLocaleString()}+)
             </p>
           </div>
         </div>
@@ -250,7 +260,7 @@ export const ClientMembershipPlans: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {businessTiers.map((tier) => {
             const isActive = currentUser.membershipTierId === tier.id;
-            const isPopular = tier.id === 'gold';
+            const isPopular = Boolean(tier.isPopular || tier.id === 'gold');
 
             return (
               <div
@@ -358,6 +368,7 @@ export const ClientMembershipPlans: React.FC = () => {
           })}
         </div>
       </div>
+      )}
 
       {/* =========================================================
          GROUP 3: FINANCIAL INSTRUMENT DIRECTORY (4 CATEGORIES)

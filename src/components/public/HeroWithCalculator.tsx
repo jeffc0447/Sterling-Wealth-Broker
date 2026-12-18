@@ -17,17 +17,13 @@ export const HeroWithCalculator: React.FC<HeroWithCalculatorProps> = ({ onSelect
   const [loanAmount, setLoanAmount] = useState<number>(180000);
   const [termMonths, setTermMonths] = useState<number>(36);
 
-  // Determine recommended membership tier dynamically based on requested loan amount
+  // Determine recommended membership tier dynamically based on live tier limits
   const recommendedTier = useMemo(() => {
-    if (loanAmount <= 50000) {
-      return tiers.find((t) => t.id === 'silver') || tiers[0];
-    } else if (loanAmount <= 250000) {
-      return tiers.find((t) => t.id === 'gold') || tiers[1];
-    } else if (loanAmount <= 1000000) {
-      return tiers.find((t) => t.id === 'platinum') || tiers[2];
-    } else {
-      return tiers.find((t) => t.id === 'diamond') || tiers[3];
-    }
+    const sortedByLimit = [...tiers].sort((a, b) => a.maxLoanLimit - b.maxLoanLimit);
+    return (
+      sortedByLimit.find((t) => t.maxLoanLimit >= loanAmount) ||
+      sortedByLimit[sortedByLimit.length - 1]
+    );
   }, [loanAmount, tiers]);
 
   // Loan repayment & tier-based date calculation via shared engine

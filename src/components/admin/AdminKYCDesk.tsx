@@ -6,30 +6,39 @@ import {
   CheckCircle2,
   XCircle,
   AlertCircle,
-  Clock,
   ShieldCheck,
   FileText,
   X,
-  KeyRound,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminKYCDesk: React.FC = () => {
   const { documents, verifyDocument } = useBroker();
   const [selectedDocToReview, setSelectedDocToReview] = useState<VaultDocument | null>(null);
   const [reviewNote, setReviewNote] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const pendingDocs = documents.filter((d) => d.status === 'PENDING_REVIEW');
   const processedDocs = documents.filter((d) => d.status !== 'PENDING_REVIEW');
 
-  const handleDecision = (approved: boolean) => {
+  const handleDecision = async (approved: boolean) => {
     if (!selectedDocToReview) return;
-    verifyDocument(
+    setIsSaving(true);
+    setDecisionError(null);
+    const res = await verifyDocument(
       selectedDocToReview.id,
       approved,
       reviewNote || (approved ? 'Document verified against government / corporate registry records.' : 'Incomplete documentation. Please re-upload certified copy.')
     );
-    setSelectedDocToReview(null);
-    setReviewNote('');
+    setIsSaving(false);
+
+    if (res.success) {
+      setSelectedDocToReview(null);
+      setReviewNote('');
+    } else {
+      setDecisionError(res.message || 'Failed to update KYC document status in cPanel database.');
+    }
   };
 
   return (
@@ -100,6 +109,7 @@ export const AdminKYCDesk: React.FC = () => {
                   onClick={() => {
                     setSelectedDocToReview(doc);
                     setReviewNote('');
+                    setDecisionError(null);
                   }}
                   className="min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold rounded-lg text-xs transition-all shrink-0 cursor-pointer shadow-sm shadow-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
@@ -213,22 +223,31 @@ export const AdminKYCDesk: React.FC = () => {
               />
             </div>
 
+            {decisionError && (
+              <div className="p-3 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{decisionError}</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between pt-2">
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => handleDecision(false)}
-                className="min-h-[44px] px-4 py-2 bg-rose-500/20 hover:bg-rose-500 hover:text-white text-rose-300 border border-rose-500/30 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="min-h-[44px] px-4 py-2 bg-rose-500/20 hover:bg-rose-500 hover:text-white disabled:opacity-50 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
-                Reject with Note
+                {isSaving ? 'Saving...' : 'Reject with Note'}
               </button>
 
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => handleDecision(true)}
-                className="min-h-[44px] px-5 py-2 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="min-h-[44px] px-5 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 active:scale-95 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Approve & Verify KYC</span>
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>{isSaving ? 'Saving to Database...' : 'Approve & Verify KYC'}</span>
               </button>
             </div>
           </div>

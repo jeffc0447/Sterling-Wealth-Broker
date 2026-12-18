@@ -25,12 +25,9 @@ export const MembershipBenefitsPage: React.FC = () => {
     handleSelectPlanFromHomepage(tierId, cycle);
   };
 
-  const silverTier = tiers.find((t) => t.id === 'silver') || tiers[0];
-  const goldTier = tiers.find((t) => t.id === 'gold') || tiers[1];
-  const platinumTier = tiers.find((t) => t.id === 'platinum') || tiers[2];
-  const diamondTier = tiers.find((t) => t.id === 'diamond') || tiers[3];
+  const primaryTier = tiers.find((t) => t.isPopular) || tiers.find((t) => t.id === 'gold') || tiers[0];
 
-  const getTierPriceDisplay = (tier?: typeof silverTier) => {
+  const getTierPriceDisplay = (tier?: (typeof tiers)[number]) => {
     if (!tier) return '';
     const price =
       billingCycle === 'annual' && tier.period === 'quarter'
@@ -45,62 +42,58 @@ export const MembershipBenefitsPage: React.FC = () => {
     return `$${price.toLocaleString()}/${period}`;
   };
 
-  const featureMatrix = [
+  const getCategoryLabel = (tier: (typeof tiers)[number]) => {
+    if (tier.id === 'silver') return 'Personal Loan';
+    if (tier.id === 'diamond') return 'Financial Instruments & SBLC';
+    if (tier.id === 'gold' || tier.id === 'platinum') return 'Business Loan';
+    return tier.badge || 'Institutional Facility';
+  };
+
+  const getChatAccessLabel = (tier: (typeof tiers)[number]) => {
+    if (tier.id === 'diamond') return '24/7 Direct Private Channel';
+    if (tier.id === 'platinum') return 'Priority Desk Live Chat';
+    if (tier.dedicatedBroker) return 'Direct Broker + Underwriter Handoff';
+    return 'Automated Desk + Ticket Handoff';
+  };
+
+  const comparisonRows = [
     {
-      feature: 'Maximum Loan Placement Ceiling',
-      silver: silverTier ? `$${silverTier.maxLoanLimit.toLocaleString()}` : '$100,000',
-      gold: goldTier ? `$${goldTier.maxLoanLimit.toLocaleString()}` : '$500,000',
-      platinum: platinumTier ? `$${platinumTier.maxLoanLimit.toLocaleString()}` : '$2,500,000',
-      diamond: diamondTier ? `$${diamondTier.maxLoanLimit.toLocaleString()}+` : '$15,000,000+',
+      label: 'Maximum Loan Placement Ceiling',
+      render: (tier: (typeof tiers)[number]) => `$${tier.maxLoanLimit.toLocaleString()}`,
     },
     {
-      feature: 'Underwriting Review SLA',
-      silver: silverTier?.processingSLA || '24–48 Hours',
-      gold: goldTier?.processingSLA || '24 Hours Guaranteed',
-      platinum: platinumTier?.processingSLA || 'Same-Day Term Sheet',
-      diamond: diamondTier?.processingSLA || 'Immediate / 4 Hours',
+      label: 'Underwriting Review SLA',
+      render: (tier: (typeof tiers)[number]) => tier.processingSLA,
     },
     {
-      feature: 'Wholesale Syndicate APR Discount',
-      silver: silverTier ? `-${silverTier.aprDiscount}% Discount` : '-0.75% Discount',
-      gold: goldTier ? `-${goldTier.aprDiscount}% Discount` : '-1.25% Discount',
-      platinum: platinumTier ? `-${platinumTier.aprDiscount}% Discount` : '-1.75% Discount',
-      diamond: diamondTier ? `-${diamondTier.aprDiscount}% Discount` : 'Up to -2.25% Discount',
+      label: 'Wholesale Syndicate APR Discount',
+      render: (tier: (typeof tiers)[number]) => `-${tier.aprDiscount}% Discount`,
     },
     {
-      feature: 'Desk Representation',
-      silver: silverTier?.dedicatedBroker ? 'Dedicated Underwriter' : 'Assigned Loan Officer',
-      gold: goldTier?.dedicatedBroker ? 'Senior Underwriter Dedicated' : 'Senior Underwriter',
-      platinum: platinumTier?.dedicatedBroker ? 'Credit Desk Director Direct Dial' : 'Credit Desk Director',
-      diamond: diamondTier?.dedicatedBroker ? 'Managing Director Direct Dial & Channel' : 'Managing Director Direct Dial',
+      label: 'Desk Representation',
+      render: (tier: (typeof tiers)[number]) =>
+        tier.dedicatedBroker ? 'Dedicated Senior Underwriter' : 'Assigned Loan Officer',
     },
     {
-      feature: 'Loan Category Alignment',
-      silver: 'Personal Loan',
-      gold: 'Business Loan',
-      platinum: 'Business Loan (Corporate)',
-      diamond: 'Financial Instruments & SBLC',
+      label: 'Priority Underwriting Queue',
+      render: (tier: (typeof tiers)[number]) =>
+        tier.priorityUnderwriting ? 'Priority Fast-Track' : 'Standard Syndicate Queue',
     },
     {
-      feature: 'Encrypted Broker Chat Session',
-      silver: 'Robot Desk (3–5 Questions)',
-      gold: 'Robot Desk + Underwriter Handoff',
-      platinum: 'Priority Desk Live Chat',
-      diamond: '24/7 Direct Private Channel',
+      label: 'Loan Category Alignment',
+      render: (tier: (typeof tiers)[number]) => getCategoryLabel(tier),
     },
     {
-      feature: '100% Placement SLA Money-Back Guarantee',
-      silver: 'Included',
-      gold: 'Included',
-      platinum: 'Included',
-      diamond: 'Included',
+      label: 'Encrypted Broker Chat Session',
+      render: (tier: (typeof tiers)[number]) => getChatAccessLabel(tier),
     },
     {
-      feature: 'Multi-Rail Settlement (Card, Wire, Crypto)',
-      silver: 'Included',
-      gold: 'Included',
-      platinum: 'Included',
-      diamond: 'Included',
+      label: '100% Placement SLA Guarantee',
+      render: () => 'Included',
+    },
+    {
+      label: 'Multi-Rail Settlement (Card, Wire, Crypto)',
+      render: () => 'Included',
     },
   ];
 
@@ -149,13 +142,15 @@ export const MembershipBenefitsPage: React.FC = () => {
             </p>
 
             <div className="mt-8 flex flex-wrap gap-4">
+              {primaryTier && (
               <button
-                onClick={() => handleSelectTier('gold', billingCycle)}
+                onClick={() => handleSelectTier(primaryTier.id, billingCycle)}
                 className="py-3 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition flex items-center gap-2 cursor-pointer"
               >
-                <span>Select Gold Executive Plan</span>
+                <span>Select {primaryTier.name} Plan</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              )}
 
               <button
                 onClick={() => navigateToPublicPage('contact')}
@@ -176,7 +171,7 @@ export const MembershipBenefitsPage: React.FC = () => {
               Catalog of Tier Packages
             </span>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white mt-2">
-              Four Tiers Designed for Every Scale of Borrowing
+              Membership Tiers Designed for Every Scale of Borrowing
             </h2>
             <p className="text-slate-400 text-sm mt-2">
               Select your plan to instantly enter our authenticated checkout funnel.
@@ -241,11 +236,7 @@ export const MembershipBenefitsPage: React.FC = () => {
                   <div className="space-y-4">
                     <div>
                       <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">
-                        {tier.id === 'silver'
-                          ? 'Category: Personal Loan'
-                          : tier.id === 'gold' || tier.id === 'platinum'
-                          ? 'Category: Business Loan'
-                          : 'Category: Financial Instruments'}
+                        Category: {getCategoryLabel(tier)}
                       </span>
                       <h3 className="font-display text-xl font-bold text-white mt-1">{tier.name}</h3>
                       <div className="mt-3 flex items-baseline gap-1">
@@ -255,7 +246,7 @@ export const MembershipBenefitsPage: React.FC = () => {
                         <span className="text-xs text-slate-500">/{displayedPeriod}</span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-emerald-400 font-medium mt-1">
-                        <span>Limit: Up to ${(tier.maxLoanLimit / 1000).toLocaleString()}k</span>
+                        <span>Limit: Up to ${tier.maxLoanLimit.toLocaleString()}</span>
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
                           {billingCycle === 'annual' ? 'Annual Retainer' : 'Standard Access'}
                         </span>
@@ -345,28 +336,44 @@ export const MembershipBenefitsPage: React.FC = () => {
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-900/80">
                   <th className="p-4 sm:p-5 font-bold text-slate-300">Feature / Privilege</th>
-                  <th className="p-4 sm:p-5 font-bold text-white">
-                    {silverTier.name} ({getTierPriceDisplay(silverTier)})
-                  </th>
-                  <th className="p-4 sm:p-5 font-bold text-emerald-400">
-                    {goldTier.name} ({getTierPriceDisplay(goldTier)})
-                  </th>
-                  <th className="p-4 sm:p-5 font-bold text-indigo-400">
-                    {platinumTier.name} ({getTierPriceDisplay(platinumTier)})
-                  </th>
-                  <th className="p-4 sm:p-5 font-bold text-amber-400">
-                    {diamondTier.name} ({getTierPriceDisplay(diamondTier)})
-                  </th>
+                  {tiers.map((tier) => (
+                    <th
+                      key={tier.id}
+                      className={`p-4 sm:p-5 font-bold ${
+                        tier.isPopular || tier.id === 'gold'
+                          ? 'text-emerald-400'
+                          : tier.id === 'diamond'
+                          ? 'text-amber-400'
+                          : tier.id === 'platinum'
+                          ? 'text-indigo-400'
+                          : 'text-white'
+                      }`}
+                    >
+                      {tier.name} ({getTierPriceDisplay(tier)})
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-900">
-                {featureMatrix.map((row, idx) => (
+                {comparisonRows.map((row, idx) => (
                   <tr key={idx} className="hover:bg-slate-900/40 transition">
-                    <td className="p-4 sm:p-5 font-semibold text-slate-200">{row.feature}</td>
-                    <td className="p-4 sm:p-5 text-slate-400">{row.silver}</td>
-                    <td className="p-4 sm:p-5 font-medium text-emerald-300">{row.gold}</td>
-                    <td className="p-4 sm:p-5 font-medium text-indigo-300">{row.platinum}</td>
-                    <td className="p-4 sm:p-5 font-bold text-amber-300">{row.diamond}</td>
+                    <td className="p-4 sm:p-5 font-semibold text-slate-200">{row.label}</td>
+                    {tiers.map((tier) => (
+                      <td
+                        key={tier.id}
+                        className={`p-4 sm:p-5 ${
+                          tier.isPopular || tier.id === 'gold'
+                            ? 'font-medium text-emerald-300'
+                            : tier.id === 'diamond'
+                            ? 'font-bold text-amber-300'
+                            : tier.id === 'platinum'
+                            ? 'font-medium text-indigo-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {row.render(tier)}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -386,12 +393,12 @@ export const MembershipBenefitsPage: React.FC = () => {
                   100% Placement SLA Money-Back Guarantee
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Applies to all four membership tier subscriptions
+                  Applies to all active membership tier subscriptions
                 </p>
               </div>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              If our underwriting desk fails to present you with at least two qualified institutional funding offers within your tier's commitment window (24–72 hours), your membership fee is refunded 100% in full with no deductions or administrative fees.
+              If our underwriting desk fails to present you with at least two qualified institutional funding offers within your tier&apos;s commitment window (24–72 hours), your membership fee is refunded 100% in full with no deductions or administrative fees.
             </p>
           </div>
         </div>
@@ -407,13 +414,15 @@ export const MembershipBenefitsPage: React.FC = () => {
             Choose your package to proceed directly into our authenticated checkout flow with Credit Card, Bank Wire, or Cryptocurrency.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+            {primaryTier && (
             <button
-              onClick={() => handleSelectTier('gold')}
+              onClick={() => handleSelectTier(primaryTier.id)}
               className="w-full sm:w-auto py-3 px-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Get Started with Gold Executive</span>
+              <span>Get Started with {primaryTier.name}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+            )}
             <button
               onClick={() => navigateToPublicPage('contact')}
               className="w-full sm:w-auto py-3 px-8 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-semibold text-sm transition cursor-pointer"

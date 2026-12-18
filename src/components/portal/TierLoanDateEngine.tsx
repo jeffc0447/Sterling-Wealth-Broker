@@ -42,6 +42,22 @@ export const TierLoanDateEngine: React.FC = () => {
   const [applicationDateIso, setApplicationDateIso] = useState<string>(() =>
     toIsoDateString(new Date())
   );
+  const [dateManuallyEdited, setDateManuallyEdited] = useState(false);
+
+  React.useEffect(() => {
+    const syncToday = () => {
+      if (!dateManuallyEdited) {
+        const todayIso = toIsoDateString(new Date());
+        setApplicationDateIso((prev) => (prev !== todayIso ? todayIso : prev));
+      }
+    };
+    const timer = window.setInterval(syncToday, 60000);
+    window.addEventListener('focus', syncToday);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncToday);
+    };
+  }, [dateManuallyEdited]);
   const [anchorPreference, setAnchorPreference] =
     useState<BillingAnchorPreference>('ANNIVERSARY');
   const [showScheduleTable, setShowScheduleTable] = useState<boolean>(false);
@@ -206,13 +222,19 @@ export const TierLoanDateEngine: React.FC = () => {
             type="date"
             value={applicationDateIso}
             onChange={(e) => {
-              if (e.target.value) setApplicationDateIso(e.target.value);
+              if (e.target.value) {
+                setDateManuallyEdited(true);
+                setApplicationDateIso(e.target.value);
+              }
             }}
             className="w-full min-h-[40px] bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
           />
           <button
             type="button"
-            onClick={() => setApplicationDateIso(toIsoDateString(new Date()))}
+            onClick={() => {
+              setDateManuallyEdited(false);
+              setApplicationDateIso(toIsoDateString(new Date()));
+            }}
             className="text-[11px] text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
           >
             Reset to Today

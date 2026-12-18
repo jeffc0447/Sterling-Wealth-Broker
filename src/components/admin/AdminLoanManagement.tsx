@@ -5,18 +5,14 @@ import {
   KanbanSquare,
   List,
   Building,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
   X,
   FileText,
   AlertCircle,
-  Sparkles,
-  Send,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminLoanManagement: React.FC = () => {
-  const { applications, updateApplicationStatus, tiers } = useBroker();
+  const { applications, updateApplicationStatus } = useBroker();
   const [viewMode, setViewMode] = useState<'KANBAN' | 'LIST'>('KANBAN');
   const [selectedAppForAction, setSelectedAppForAction] = useState<LoanApplication | null>(null);
 
@@ -24,6 +20,8 @@ export const AdminLoanManagement: React.FC = () => {
   const [newStatus, setNewStatus] = useState<ApplicationStatus>('UNDER_REVIEW');
   const [selectedPartnerBank, setSelectedPartnerBank] = useState<string>('Barclays Corporate Banking');
   const [underwriterNoteInput, setUnderwriterNoteInput] = useState<string>('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const columns: Array<{ status: ApplicationStatus; title: string; color: string }> = [
     { status: 'PENDING', title: 'Pending Review', color: 'border-amber-500/50' },
@@ -38,19 +36,28 @@ export const AdminLoanManagement: React.FC = () => {
     setNewStatus(app.status);
     setSelectedPartnerBank(app.partnerBank || 'Barclays Corporate Banking');
     setUnderwriterNoteInput('');
+    setActionError(null);
   };
 
-  const handleSaveAction = (e: React.FormEvent) => {
+  const handleSaveAction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAppForAction) return;
 
-    updateApplicationStatus(
+    setIsSaving(true);
+    setActionError(null);
+    const res = await updateApplicationStatus(
       selectedAppForAction.id,
       newStatus,
       selectedPartnerBank,
       underwriterNoteInput || undefined
     );
-    setSelectedAppForAction(null);
+    setIsSaving(false);
+
+    if (res.success) {
+      setSelectedAppForAction(null);
+    } else {
+      setActionError(res.message || 'Failed to save underwriting status to cPanel MySQL.');
+    }
   };
 
   return (
@@ -321,19 +328,29 @@ export const AdminLoanManagement: React.FC = () => {
                 />
               </div>
 
+              {actionError && (
+                <div className="p-3 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setSelectedAppForAction(null)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs"
+                  className="px-4 py-2 bg-slate-800 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-xl text-xs transition-colors shadow-md shadow-amber-500/20"
+                  disabled={isSaving}
+                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold rounded-xl text-xs transition-colors shadow-md shadow-amber-500/20 flex items-center gap-1.5"
                 >
-                  Save Underwriting Update
+                  {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSaving ? 'Saving to Database...' : 'Save Underwriting Update'}</span>
                 </button>
               </div>
             </form>

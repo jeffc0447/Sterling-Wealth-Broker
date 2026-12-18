@@ -151,13 +151,14 @@ export const AdminEmailNotifications: React.FC = () => {
     const hydrate = async () => {
       try {
         const cfgRes = await phpApi.getEmailConfig();
-        if (mounted && cfgRes?.success && cfgRes.config) {
+        const serverCfg = cfgRes?.config;
+        if (mounted && cfgRes?.success && serverCfg) {
           setFormConfig((prev) => ({
             ...prev,
-            ...cfgRes.config,
+            ...serverCfg,
             triggers: {
               ...prev.triggers,
-              ...(cfgRes.config.triggers || {}),
+              ...(serverCfg.triggers || {}),
             },
           }));
         }

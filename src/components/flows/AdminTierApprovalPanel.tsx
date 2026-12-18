@@ -22,22 +22,20 @@ import {
   RefreshCw,
   Sparkles,
   ArrowRight,
-  ExternalLink,
-  Plus,
   Trash2,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminTierApprovalPanel: React.FC = () => {
   const {
     subscribers,
     tiers,
-    currentUser,
     setMembershipApprovalStatus,
     authenticatedAdmin,
     supportConfig,
     setCurrentView,
     triggerToast,
-    upgradeTier,
     deletePendingUpgrade,
   } = useBroker();
 
@@ -54,6 +52,8 @@ export const AdminTierApprovalPanel: React.FC = () => {
 
   const [adminNote, setAdminNote] = useState('');
   const [declineReasonPreset, setDeclineReasonPreset] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Receipt Preview Modal state
   const [inspectingSubscriber, setInspectingSubscriber] = useState<MembershipSubscriber | null>(null);
@@ -158,6 +158,7 @@ export const AdminTierApprovalPanel: React.FC = () => {
     if (targetStatus === 'REJECTED' && isCurrentDeclined) return;
     if (targetStatus === 'PENDING' && isCurrentPending) return;
 
+    setModalError(null);
     setPendingAction({ subscriber, targetStatus });
     if (targetStatus === 'APPROVED') {
       setAdminNote(
@@ -173,7 +174,7 @@ export const AdminTierApprovalPanel: React.FC = () => {
     }
   };
 
-  const handleConfirmAction = () => {
+  const handleConfirmAction = async () => {
     if (!pendingAction) return;
 
     const finalNote =
@@ -181,16 +182,23 @@ export const AdminTierApprovalPanel: React.FC = () => {
         ? `${declineReasonPreset}: ${adminNote}`
         : adminNote;
 
-    setMembershipApprovalStatus(
+    setIsSaving(true);
+    setModalError(null);
+    const res = await setMembershipApprovalStatus(
       pendingAction.subscriber.id,
       pendingAction.targetStatus,
       finalNote,
       authenticatedAdmin?.name || supportConfig.agentName
     );
+    setIsSaving(false);
 
-    setPendingAction(null);
-    setAdminNote('');
-    setDeclineReasonPreset('');
+    if (res.success) {
+      setPendingAction(null);
+      setAdminNote('');
+      setDeclineReasonPreset('');
+    } else {
+      setModalError(res.message || 'Failed to save membership approval status to cPanel database.');
+    }
   };
 
   const getProofStatusBadge = (subscriber: MembershipSubscriber) => {
@@ -612,25 +620,43 @@ export const AdminTierApprovalPanel: React.FC = () => {
               Are you sure you want to delete this pending tier request created by error? This will permanently purge the pending upgrade record from the queue.
             </p>
 
+            {modalError && (
+              <div className="p-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setItemToDelete(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs"
+                disabled={isSaving}
+                onClick={() => {
+                  setItemToDelete(null);
+                  setModalError(null);
+                }}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deletePendingUpgrade(itemToDelete.id);
-                  setItemToDelete(null);
-                  triggerToast('Record Deleted', `Removed ${itemToDelete.name}'s request from the queue.`, 'info');
+                disabled={isSaving}
+                onClick={async () => {
+                  setIsSaving(true);
+                  setModalError(null);
+                  const res = await deletePendingUpgrade(itemToDelete.id);
+                  setIsSaving(false);
+                  if (res.success) {
+                    setItemToDelete(null);
+                  } else {
+                    setModalError(res.message || 'Failed to delete pending upgrade from database.');
+                  }
                 }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Confirm Delete</span>
+                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>{isSaving ? 'Deleting...' : 'Confirm Delete'}</span>
               </button>
             </div>
           </div>
@@ -755,19 +781,31 @@ export const AdminTierApprovalPanel: React.FC = () => {
               </span>
             </div>
 
+            {modalError && (
+              <div className="p-3 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setPendingAction(null)}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
+                disabled={isSaving}
+                onClick={() => {
+                  setPendingAction(null);
+                  setModalError(null);
+                }}
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={handleConfirmAction}
-                className={`px-5 py-2 rounded-lg font-semibold text-xs transition-colors shadow-lg ${
+                className={`px-5 py-2 rounded-lg font-semibold text-xs transition-colors shadow-lg disabled:opacity-60 flex items-center gap-1.5 ${
                   pendingAction.targetStatus === 'APPROVED'
                     ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
                     : pendingAction.targetStatus === 'REJECTED'
@@ -775,9 +813,14 @@ export const AdminTierApprovalPanel: React.FC = () => {
                     : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                 }`}
               >
-                {pendingAction.targetStatus === 'APPROVED' && 'Confirm & Upgrade Tier'}
-                {pendingAction.targetStatus === 'REJECTED' && 'Confirm & Send Decline Notice'}
-                {pendingAction.targetStatus === 'PENDING' && 'Confirm Reset to Pending'}
+                {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {isSaving
+                  ? 'Saving to Database...'
+                  : pendingAction.targetStatus === 'APPROVED'
+                  ? 'Confirm & Upgrade Tier'
+                  : pendingAction.targetStatus === 'REJECTED'
+                  ? 'Confirm & Send Decline Notice'
+                  : 'Confirm Reset to Pending'}
               </button>
             </div>
           </div>

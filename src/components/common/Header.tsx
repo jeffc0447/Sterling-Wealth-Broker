@@ -25,6 +25,7 @@ import {
   UserPlus,
   LayoutDashboard,
 } from 'lucide-react';
+import { LiveDateTimeBadge } from './LiveDateTimeBadge';
 import { ADMIN_PROFILES } from '../../data/initialData';
 
 interface AboutDropdownItem {
@@ -309,6 +310,9 @@ export const Header: React.FC = () => {
               Trustpilot 4.9/5 · BBB A+ Rating
             </span>
           </div>
+
+          {/* Live Always-Updated Date */}
+          <LiveDateTimeBadge variant="topbar" />
         </div>
       </div>
 

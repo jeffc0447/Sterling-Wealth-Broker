@@ -209,7 +209,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ tier, onClose }) =
       };
 
       const cardLast4 = cardNumber.replace(/\D/g, '').slice(-4) || '9821';
-      const invoiceNumber = response.transaction?.invoiceNumber || `INV-SWB-2026-${Date.now().toString().slice(-4)}`;
+      const invoiceNumber = response.transaction?.invoiceNumber || `INV-SWB-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
       const txHash = response.transaction?.txHash || `ch_${Date.now().toString(36)}`;
 
       // Persist to Central Broker Store staged for manual admin upgrade

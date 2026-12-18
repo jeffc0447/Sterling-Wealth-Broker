@@ -23,7 +23,7 @@ import {
   CheckCheck,
   ExternalLink,
   MapPin,
-  Lock,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminFinancialAudit: React.FC = () => {
@@ -38,6 +38,9 @@ export const AdminFinancialAudit: React.FC = () => {
   const [inspectingTx, setInspectingTx] = useState<TransactionRecord | null>(null);
   const [txToDelete, setTxToDelete] = useState<TransactionRecord | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [refundingId, setRefundingId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const copyToClipboard = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -423,19 +426,22 @@ export const AdminFinancialAudit: React.FC = () => {
                           {tx.status === 'COMPLETED' && (
                             <button
                               type="button"
-                              onClick={() => {
+                              disabled={refundingId === tx.id}
+                              onClick={async () => {
                                 if (
                                   window.confirm(
                                     `Issue refund for invoice ${tx.invoiceNumber} ($${tx.amount})?`
                                   )
                                 ) {
-                                  refundTransaction(tx.id);
+                                  setRefundingId(tx.id);
+                                  await refundTransaction(tx.id);
+                                  setRefundingId(null);
                                 }
                               }}
                               title="Process SLA refund"
-                              className="px-2 py-1 bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 border border-slate-700 rounded-lg text-[11px] transition cursor-pointer"
+                              className="px-2 py-1 bg-slate-800 hover:bg-rose-950 disabled:opacity-50 text-slate-400 hover:text-rose-300 border border-slate-700 rounded-lg text-[11px] transition cursor-pointer"
                             >
-                              Refund
+                              {refundingId === tx.id ? 'Refunding...' : 'Refund'}
                             </button>
                           )}
 
@@ -704,29 +710,43 @@ export const AdminFinancialAudit: React.FC = () => {
               Are you sure you want to delete this financial ledger record created by error? This will permanently remove the transaction from the audit logs and reconciliation statements.
             </p>
 
+            {deleteError && (
+              <div className="p-2.5 bg-rose-950/70 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setTxToDelete(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs"
+                disabled={isDeleting}
+                onClick={() => {
+                  setTxToDelete(null);
+                  setDeleteError(null);
+                }}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deleteTransaction(txToDelete.id);
-                  setTxToDelete(null);
-                  triggerToast(
-                    'Record Deleted',
-                    `Purged invoice ${txToDelete.invoiceNumber} from audit log.`,
-                    'info'
-                  );
+                disabled={isDeleting}
+                onClick={async () => {
+                  setIsDeleting(true);
+                  setDeleteError(null);
+                  const res = await deleteTransaction(txToDelete.id);
+                  setIsDeleting(false);
+                  if (res.success) {
+                    setTxToDelete(null);
+                  } else {
+                    setDeleteError(res.message || 'Failed to delete ledger record from cPanel database.');
+                  }
                 }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Confirm Delete Record</span>
+                {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>{isDeleting ? 'Deleting...' : 'Confirm Delete Record'}</span>
               </button>
             </div>
           </div>

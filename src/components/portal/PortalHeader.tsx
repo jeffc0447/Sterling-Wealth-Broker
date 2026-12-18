@@ -1,10 +1,13 @@
 import React from 'react';
 import { useBroker, PortalTab } from '../../context/BrokerContext';
 import { calculateMembershipTimeline } from '../../utils/loanDateEngine';
+import { useLiveClock } from '../../hooks/useLiveClock';
+import { LiveDateTimeBadge } from '../common/LiveDateTimeBadge';
 import { LayoutDashboard, PlusCircle, FolderLock, Receipt, MessageSquareLock, ShieldCheck, UserCheck, PhoneCall, LogOut, Globe } from 'lucide-react';
 
 export const PortalHeader: React.FC = () => {
   const { portalTab, setPortalTab, currentUser, tiers, clientLogout, setCurrentView } = useBroker();
+  const liveNow = useLiveClock(60000);
   const currentTier = currentUser.membershipTierId
     ? tiers.find((t) => t.id === currentUser.membershipTierId) || null
     : null;
@@ -14,6 +17,7 @@ export const PortalHeader: React.FC = () => {
     renewalDate: currentUser.renewalDate,
     cycle: currentUser.membershipCycle,
     tierPeriod: currentTier?.period,
+    referenceDate: liveNow,
   });
   const initials = currentUser.name
     .split(' ')
@@ -56,8 +60,10 @@ export const PortalHeader: React.FC = () => {
             </div>
           </div>
 
-          {/* Assigned Broker Card, Tier Pill & Sign Out */}
+          {/* Assigned Broker Card, Live Date, Tier Pill & Sign Out */}
           <div className="flex flex-wrap items-center gap-3">
+            <LiveDateTimeBadge variant="card" label="Portal Date" />
+
             <div className="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs min-w-[140px] flex-1 sm:flex-initial">
               <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
                 Assigned Principal Broker

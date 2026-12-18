@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useBroker } from '../../context/BrokerContext';
 import { SupportAndCryptoConfig, RegionalUnderwritingDesk, DirectVerifiedChannels } from '../../types';
 import { DEFAULT_SUPPORT_CRYPTO_CONFIG } from '../../data/initialData';
@@ -31,6 +31,7 @@ import {
   MapPin,
   Clock,
   Plus,
+  Loader2,
 } from 'lucide-react';
 
 export const AdminSupportConfig: React.FC = () => {
@@ -44,38 +45,54 @@ export const AdminSupportConfig: React.FC = () => {
     return `${userPart || fallbackUser}@sterlingwealthbroker.com`;
   };
 
-  // Local form state initialized from context
-  const [formData, setFormData] = useState<SupportAndCryptoConfig>({
-    ...supportConfig,
-    agentName: (supportConfig.agentName || 'Jeffery Dean').trim(),
-    agentEmail: (supportConfig.agentEmail || 'jeffery@accountant.com').trim(),
-    agentSecondaryEmail: (supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com').trim(),
-    walletAddresses: { ...supportConfig.walletAddresses },
-    bankWire: { ...supportConfig.bankWire },
+  const buildFormState = useCallback((cfg: SupportAndCryptoConfig): SupportAndCryptoConfig => ({
+    ...cfg,
+    agentName: (cfg.agentName || 'Jeffery Dean').trim(),
+    agentEmail: (cfg.agentEmail || 'jeffery@accountant.com').trim(),
+    agentSecondaryEmail: (cfg.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com').trim(),
+    walletAddresses: { ...cfg.walletAddresses },
+    bankWire: { ...cfg.bankWire },
     enabledGateways: {
-      card: supportConfig.enabledGateways?.card !== false,
-      crypto: supportConfig.enabledGateways?.crypto !== false,
-      wire: supportConfig.enabledGateways?.wire !== false,
+      card: cfg.enabledGateways?.card !== false,
+      crypto: cfg.enabledGateways?.crypto !== false,
+      wire: cfg.enabledGateways?.wire !== false,
     },
     gatewayInstructions: {
-      card: supportConfig.gatewayInstructions?.card ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.gatewayInstructions?.card || ''),
-      crypto: supportConfig.gatewayInstructions?.crypto ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.gatewayInstructions?.crypto || ''),
+      card: cfg.gatewayInstructions?.card ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.gatewayInstructions?.card || ''),
+      crypto: cfg.gatewayInstructions?.crypto ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.gatewayInstructions?.crypto || ''),
     },
-    regionalDesks: supportConfig.regionalDesks && supportConfig.regionalDesks.length > 0
-      ? supportConfig.regionalDesks.map(d => ({
+    regionalDesks: cfg.regionalDesks && cfg.regionalDesks.length > 0
+      ? cfg.regionalDesks.map(d => ({
           ...d,
           email: enforceSterlingDomain(d.email, 'desk'),
         }))
       : (DEFAULT_SUPPORT_CRYPTO_CONFIG.regionalDesks || []).map(d => ({ ...d })),
     directChannels: {
-      tollFree: supportConfig.directChannels?.tollFree ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.tollFree || '+1 (800) 555-STERLING'),
-      intakeEmail: enforceSterlingDomain(supportConfig.directChannels?.intakeEmail || '', 'syndicate'),
-      hours: supportConfig.directChannels?.hours ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.hours || 'Monday – Friday: 24h Global'),
-      underwritingDirectEmail: enforceSterlingDomain(supportConfig.directChannels?.underwritingDirectEmail || '', 'underwriting'),
+      tollFree: cfg.directChannels?.tollFree ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.tollFree || '+1 (800) 555-STERLING'),
+      intakeEmail: enforceSterlingDomain(cfg.directChannels?.intakeEmail || '', 'syndicate'),
+      hours: cfg.directChannels?.hours ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.hours || 'Monday – Friday: 24h Global'),
+      underwritingDirectEmail: enforceSterlingDomain(cfg.directChannels?.underwritingDirectEmail || '', 'underwriting'),
     },
-  });
+  }), []);
 
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  // Local form state initialized from context
+  const [formData, setRawFormData] = useState<SupportAndCryptoConfig>(() => buildFormState(supportConfig));
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const setFormData = (next: React.SetStateAction<SupportAndCryptoConfig>) => {
+    setIsDirty(true);
+    setRawFormData(next);
+  };
+
+  useEffect(() => {
+    if (!isDirty && !isSaving) {
+      setRawFormData(buildFormState(supportConfig));
+    }
+  }, [supportConfig, isDirty, isSaving, buildFormState]);
+
+  const [savedSuccess, setSavedSuccess] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<'FORM' | 'PREVIEW'>('FORM');
   const [showResetModal, setShowResetModal] = useState(false);
   const [testPopupGateway, setTestPopupGateway] = useState<'card' | 'crypto' | null>(null);
@@ -133,8 +150,11 @@ export const AdminSupportConfig: React.FC = () => {
     });
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError(null);
+    setSavedSuccess(null);
+
     const sanitizedDesks = (formData.regionalDesks || []).map((d, idx) => ({
       ...d,
       email: enforceSterlingDomain(d.email, `desk.${idx + 1}`),
@@ -158,19 +178,42 @@ export const AdminSupportConfig: React.FC = () => {
       directChannels: sanitizedDirectChannels,
     };
 
-    setFormData(updatedConfig);
-    updateSupportConfig(updatedConfig);
-    setSavedSuccess(true);
-    triggerToast('Configuration Saved', 'Assigned Customer Care Specialist, Regional Underwriting Desks, Direct Verified Channels, and payment gateways deployed.', 'success');
-    setTimeout(() => setSavedSuccess(false), 3500);
+    setRawFormData(updatedConfig);
+    setIsSaving(true);
+    const res = await updateSupportConfig(updatedConfig);
+    setIsSaving(false);
+
+    if (res.success) {
+      setIsDirty(false);
+      setSavedSuccess(
+        res.syncedToDb
+          ? `Configuration saved directly to cPanel MySQL database and deployed across desktop & mobile views (${updatedConfig.agentName}).`
+          : res.message
+      );
+      setTimeout(() => setSavedSuccess(null), 4500);
+    } else {
+      setSaveError(res.message || 'Failed to save support & gateway configuration to database.');
+    }
   };
 
-  const handleResetToDefaults = () => {
+  const handleResetToDefaults = async () => {
     if (window.confirm('Reset customer care representative, regional desks, bank wire, and crypto escrow addresses to system defaults?')) {
-      setFormData(DEFAULT_SUPPORT_CRYPTO_CONFIG);
-      updateSupportConfig(DEFAULT_SUPPORT_CRYPTO_CONFIG);
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
+      setIsSaving(true);
+      setSaveError(null);
+      const res = await updateSupportConfig(DEFAULT_SUPPORT_CRYPTO_CONFIG);
+      setIsSaving(false);
+      if (res.success) {
+        setIsDirty(false);
+        setRawFormData(buildFormState(DEFAULT_SUPPORT_CRYPTO_CONFIG));
+        setSavedSuccess(
+          res.syncedToDb
+            ? 'System defaults restored in cPanel MySQL database.'
+            : res.message
+        );
+        setTimeout(() => setSavedSuccess(null), 4000);
+      } else {
+        setSaveError(res.message || 'Failed to restore defaults in database.');
+      }
     }
   };
 
@@ -242,25 +285,39 @@ export const AdminSupportConfig: React.FC = () => {
               <div className="flex justify-end gap-2.5 pt-2">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setShowResetModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs"
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-xl text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    resetSupportConfig();
-                    setFormData(DEFAULT_SUPPORT_CRYPTO_CONFIG);
-                    setShowResetModal(false);
-                    setSavedSuccess(true);
-                    triggerToast('Config Reset', 'Restored verified bank wire coordinates and customer care baseline.', 'info');
-                    setTimeout(() => setSavedSuccess(false), 3000);
+                  disabled={isSaving}
+                  onClick={async () => {
+                    setIsSaving(true);
+                    setSaveError(null);
+                    const res = await resetSupportConfig();
+                    setIsSaving(false);
+                    if (res.success) {
+                      setIsDirty(false);
+                      setRawFormData(buildFormState(DEFAULT_SUPPORT_CRYPTO_CONFIG));
+                      setShowResetModal(false);
+                      setSavedSuccess(
+                        res.syncedToDb
+                          ? 'Verified bank wire coordinates and customer care baseline restored in cPanel MySQL database.'
+                          : res.message
+                      );
+                      setTimeout(() => setSavedSuccess(null), 4000);
+                    } else {
+                      setShowResetModal(false);
+                      setSaveError(res.message || 'Failed to reset configuration in database.');
+                    }
                   }}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/30"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Confirm Delete & Reset</span>
+                  {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  <span>{isSaving ? 'Resetting...' : 'Confirm Delete & Reset'}</span>
                 </button>
               </div>
             </div>
@@ -270,9 +327,14 @@ export const AdminSupportConfig: React.FC = () => {
         {savedSuccess && (
           <div className="mt-4 p-3 bg-emerald-950/80 border border-emerald-500/50 rounded-xl text-xs text-emerald-300 flex items-center gap-2 animate-in fade-in duration-200">
             <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              <strong>Configuration deployed!</strong> The new customer service agent ({formData.agentName} · {formData.agentEmail}) and crypto addresses are live across all membership checkout modals.
-            </span>
+            <span>{savedSuccess}</span>
+          </div>
+        )}
+
+        {saveError && (
+          <div className="mt-4 p-3 bg-rose-950/80 border border-rose-500/50 rounded-xl text-xs text-rose-200 flex items-center gap-2 animate-in fade-in duration-200">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{saveError}</span>
           </div>
         )}
       </div>
@@ -1568,15 +1630,16 @@ export const AdminSupportConfig: React.FC = () => {
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs text-slate-500 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              Changes take effect immediately across all client payment views.
+              Changes save directly to cPanel MySQL and synchronize across desktop &amp; mobile client views.
             </span>
 
             <button
               type="submit"
-              className="px-6 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-colors shadow-lg shadow-amber-500/20 flex items-center gap-2"
+              disabled={isSaving}
+              className="px-6 py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold rounded-xl text-xs transition-colors shadow-lg shadow-amber-500/20 flex items-center gap-2 cursor-pointer"
             >
-              <Save className="w-4 h-4" />
-              <span>Save & Deploy Configuration</span>
+              {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>{isSaving ? 'Saving to Database...' : 'Save & Deploy Configuration'}</span>
             </button>
           </div>
 

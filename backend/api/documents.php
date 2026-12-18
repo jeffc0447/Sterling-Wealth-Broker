@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
+Database::ensureRuntimeSchema($pdo);
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'list');
 $input = getJsonInput();
 
@@ -97,13 +98,16 @@ switch ($action) {
         break;
 
     case 'verify':
-        $docId = $input['documentId'] ?? ($_POST['documentId'] ?? null);
-        $decision = $input['decision'] ?? ($_POST['decision'] ?? 'APPROVED'); // APPROVED or REJECTED
-        $notes = $input['notes'] ?? ($_POST['notes'] ?? 'Compliant with bank covenants');
-        $officer = $input['officer'] ?? ($_POST['officer'] ?? 'Julian Montgomery (Chief Compliance Desk)');
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
 
-        if (!$docId) {
-            sendError('documentId is required', 400);
+        $docId = trim((string)($input['documentId'] ?? ($_POST['documentId'] ?? '')));
+        $decision = strtoupper(trim((string)($input['decision'] ?? ($_POST['decision'] ?? 'APPROVED'))));
+        $notes = trim((string)($input['notes'] ?? ($_POST['notes'] ?? 'Compliant with bank covenants')));
+        $officer = trim((string)($input['officer'] ?? ($_POST['officer'] ?? ($admin['name'] ?? 'Julian Montgomery (Chief Compliance Desk)'))));
+
+        if ($docId === '' || !in_array($decision, ['APPROVED', 'REJECTED'], true)) {
+            sendError('Valid documentId and decision (APPROVED or REJECTED) are required.', 400);
         }
 
         $status = ($decision === 'APPROVED') ? 'VERIFIED' : 'ACTION_REQUIRED';
@@ -120,7 +124,7 @@ switch ($action) {
             ':status'  => $status,
             ':notes'   => $notes,
             ':officer' => $officer,
-            ':id'      => $docId
+            ':id'      => $docId,
         ]);
 
         $stmtDocUser = $pdo->prepare('SELECT u.email, u.name, d.title FROM vault_documents d JOIN users u ON u.id = d.user_id WHERE d.id = :id LIMIT 1');
@@ -143,9 +147,11 @@ switch ($action) {
         }
 
         sendJson([
-            'message' => "Document KYC review completed ($status)",
-            'docId'   => $docId,
-            'status'  => $status
+            'syncedToDb' => true,
+            'message'    => "Document KYC review completed ({$status}) and saved to cPanel MySQL.",
+            'docId'      => $docId,
+            'status'     => $status,
+            'verifiedBy' => $officer,
         ]);
         break;
 
