@@ -211,7 +211,12 @@ class Database {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
-            $stmtAdmin = $pdo->prepare("SELECT id, password_hash FROM admins WHERE LOWER(email) = 'admin@admin.com' LIMIT 1");
+            $addColumnIfMissing('admins', 'password_hash', 'VARCHAR(255) NOT NULL DEFAULT "" AFTER `email`');
+            $addColumnIfMissing('admins', 'title', 'VARCHAR(150) DEFAULT "Executive Officer" AFTER `role`');
+            $addColumnIfMissing('admins', 'avatar', 'VARCHAR(255) DEFAULT NULL AFTER `title`');
+            $addColumnIfMissing('admins', 'permissions_json', 'TEXT DEFAULT NULL AFTER `avatar`');
+
+            $stmtAdmin = $pdo->prepare("SELECT id, password_hash FROM admins WHERE LOWER(TRIM(email)) = 'admin@admin.com' LIMIT 1");
             $stmtAdmin->execute();
             $rootAdmin = $stmtAdmin->fetch();
 

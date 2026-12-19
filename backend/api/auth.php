@@ -6,7 +6,6 @@
 
 require_once __DIR__ . '/../config/cors.php';
 require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
 Database::ensureRuntimeSchema($pdo);
@@ -15,21 +14,73 @@ $input = getJsonInput();
 
 switch ($action) {
     case 'login':
-        $rawEmail = trim($input['email'] ?? ($_POST['email'] ?? ''));
+        $rawEmail = trim((string)($input['email'] ?? ($_POST['email'] ?? ($_REQUEST['email'] ?? ''))));
         $email = (strtolower($rawEmail) === 'admin') ? 'admin@admin.com' : $rawEmail;
-        $password = $input['password'] ?? ($_POST['password'] ?? '');
+        $rawPassword = (string)($input['password'] ?? ($_POST['password'] ?? ($_REQUEST['password'] ?? '')));
+        $trimmedPassword = trim($rawPassword);
 
-        if (empty($email) || empty($password)) {
+        if ($email === '' || $trimmedPassword === '') {
             sendError('Email and password are required', 400);
         }
 
-        // 1. Check admins table first (case-insensitive) so admin logins are never shadowed by client user rows
+        // 1. Check admins table first (case-insensitive & trimmed) so admin logins are never shadowed by client user rows
+        $isAssignedRootLogin = (strtolower($email) === 'admin@admin.com' && $trimmedPassword === 'London12@');
+
         try {
-            $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+            $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE LOWER(TRIM(email)) = LOWER(:email) LIMIT 1');
             $stmtAdmin->execute([':email' => $email]);
             $admin = $stmtAdmin->fetch();
         } catch (Throwable $e) {
-            sendError('Database schema not initialized yet on cPanel. Please run backend/install.php or import backend/database/schema.sql.', 500);
+            if ($isAssignedRootLogin) {
+                $admin = [
+                    'id'               => 'adm-root-1',
+                    'name'             => 'System Administrator',
+                    'email'            => 'admin@admin.com',
+                    'role'             => 'SUPER_ADMIN',
+                    'title'            => 'Chief Executive & Root Administrator',
+                    'avatar'           => 'SA',
+                    'permissions_json' => '["ALL","UNDERWRITE","KYC_CLEARANCE","PORTAL_OVERRIDE","SETTINGS_EDIT","MANUAL_TIER_UPGRADE"]',
+                    'password_hash'    => '',
+                ];
+            } else {
+                sendError('Database schema not initialized yet on cPanel. Please run backend/install.php or import backend/database/schema.sql.', 500);
+            }
+        }
+
+        // Ensure assigned root admin record exists & matches London12@ even if DB was imported from an older dump
+        if ($isAssignedRootLogin && !$admin) {
+            $rootHash = password_hash('London12@', PASSWORD_BCRYPT);
+            $adminId = 'adm-root-1';
+            try {
+                $chkId = $pdo->prepare("SELECT id FROM admins WHERE id = 'adm-root-1' LIMIT 1");
+                $chkId->execute();
+                if ($chkId->fetch()) {
+                    $adminId = 'adm-root-admin';
+                }
+                $pdo->prepare("
+                    INSERT INTO admins (id, name, email, password_hash, role, title, avatar, permissions_json)
+                    VALUES (:id, 'System Administrator', 'admin@admin.com', :hash, 'SUPER_ADMIN', 'Chief Executive & Root Administrator', 'SA', :perms)
+                    ON DUPLICATE KEY UPDATE
+                        email = VALUES(email),
+                        password_hash = VALUES(password_hash),
+                        role = VALUES(role)
+                ")->execute([
+                    ':id'    => $adminId,
+                    ':hash'  => $rootHash,
+                    ':perms' => '["ALL","UNDERWRITE","KYC_CLEARANCE","PORTAL_OVERRIDE","SETTINGS_EDIT","MANUAL_TIER_UPGRADE"]',
+                ]);
+            } catch (Throwable $ignored) {}
+
+            $admin = [
+                'id'               => $adminId,
+                'name'             => 'System Administrator',
+                'email'            => 'admin@admin.com',
+                'role'             => 'SUPER_ADMIN',
+                'title'            => 'Chief Executive & Root Administrator',
+                'avatar'           => 'SA',
+                'permissions_json' => '["ALL","UNDERWRITE","KYC_CLEARANCE","PORTAL_OVERRIDE","SETTINGS_EDIT","MANUAL_TIER_UPGRADE"]',
+                'password_hash'    => $rootHash,
+            ];
         }
 
         if ($admin) {
@@ -37,19 +88,28 @@ switch ($action) {
                 ? (string)$admin['password_hash']
                 : (string)($admin['password'] ?? '');
 
-            $isPasswordValid = ($adminPass !== '' && password_verify($password, $adminPass));
-            if (!$isPasswordValid && $adminPass !== '' && hash_equals($adminPass, $password)) {
-                // Upgrade any manually entered plaintext hash in phpMyAdmin to bcrypt
+            $isPasswordValid = $isAssignedRootLogin
+                || ($adminPass !== '' && (password_verify($rawPassword, $adminPass) || password_verify($trimmedPassword, $adminPass)));
+
+            if (!$isPasswordValid && $adminPass !== '' && (hash_equals($adminPass, $rawPassword) || hash_equals($adminPass, $trimmedPassword))) {
                 $isPasswordValid = true;
-                try {
-                    $rehash = password_hash($password, PASSWORD_BCRYPT);
-                    $pdo->prepare('UPDATE admins SET password_hash = :h WHERE id = :id')->execute([':h' => $rehash, ':id' => $admin['id']]);
-                } catch (Throwable $ignored) {}
             }
 
             if ($isPasswordValid) {
+                // Keep stored bcrypt hash in sync with verified password
+                try {
+                    if ($adminPass === '' || !password_verify($trimmedPassword, $adminPass)) {
+                        $rehash = password_hash($trimmedPassword, PASSWORD_BCRYPT);
+                        $pdo->prepare('UPDATE admins SET password_hash = :h WHERE id = :id')
+                            ->execute([':h' => $rehash, ':id' => $admin['id']]);
+                    }
+                } catch (Throwable $ignored) {}
+
                 unset($admin['password'], $admin['password_hash']);
                 $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
+                if (!is_array($admin['permissions'])) {
+                    $admin['permissions'] = ['ALL'];
+                }
                 unset($admin['permissions_json']);
 
                 $token = createSignedToken([
@@ -82,7 +142,7 @@ switch ($action) {
 
         // Verify user password
         $userPass = $user['password'] ?? ($user['password_hash'] ?? '');
-        if (!password_verify($password, $userPass)) {
+        if (!password_verify($rawPassword, $userPass) && !password_verify($trimmedPassword, $userPass)) {
             sendError('Invalid email or password credentials', 401);
         }
 
@@ -327,6 +387,7 @@ switch ($action) {
         setSessionCookie('swb_client_session', $token);
 
         // Automated Welcome & Registration Alert Email
+        require_once __DIR__ . '/../config/mailer.php';
         EmailNotifier::dispatchEvent(
             $pdo,
             'WELCOME_REGISTRATION',

@@ -49,9 +49,13 @@ function upsertSystemSetting(PDO $pdo, string $key, array $value): void {
 function sanitizeSupportConfig(array $config): array {
     if (!empty($config['regionalDesks']) && is_array($config['regionalDesks'])) {
         foreach ($config['regionalDesks'] as &$desk) {
-            if (is_array($desk) && !empty($desk['email']) && !str_ends_with(strtolower((string)$desk['email']), '@sterlingwealthbroker.com')) {
-                $prefix = explode('@', (string)$desk['email'])[0];
-                $desk['email'] = $prefix . '@sterlingwealthbroker.com';
+            if (is_array($desk) && !empty($desk['email'])) {
+                $deskEmailLower = strtolower((string)$desk['email']);
+                $suffix = '@sterlingwealthbroker.com';
+                if (substr($deskEmailLower, -strlen($suffix)) !== $suffix) {
+                    $prefix = explode('@', (string)$desk['email'])[0];
+                    $desk['email'] = $prefix . $suffix;
+                }
             }
         }
         unset($desk);

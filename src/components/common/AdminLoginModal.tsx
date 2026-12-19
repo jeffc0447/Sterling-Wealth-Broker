@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 export const AdminLoginModal: React.FC = () => {
-  const { showAdminLoginModal, setShowAdminLoginModal, adminLogin, siteBranding } = useBroker();
+  const { showAdminLoginModal, setShowAdminLoginModal, adminLogin, adminLoginError, siteBranding } = useBroker();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,7 +33,10 @@ export const AdminLoginModal: React.FC = () => {
     try {
       const success = await adminLogin(email, password);
       if (!success) {
-        setErrorMsg('Invalid administrative credentials. Please verify your email and password.');
+        setErrorMsg(
+          adminLoginError ||
+            'Invalid administrative credentials. Please verify your email and password.'
+        );
       }
     } finally {
       setIsLoading(false);
@@ -81,10 +84,10 @@ export const AdminLoginModal: React.FC = () => {
             </p>
           </div>
 
-          {errorMsg && (
+          {(errorMsg || adminLoginError) && (
             <div className="p-3 bg-rose-950/60 border border-rose-500/50 rounded-xl text-xs text-rose-300 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+              <span>{adminLoginError || errorMsg}</span>
             </div>
           )}
 
@@ -97,6 +100,10 @@ export const AdminLoginModal: React.FC = () => {
                 <input
                   type="text"
                   required
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@admin.com"

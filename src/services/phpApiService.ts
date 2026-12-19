@@ -83,6 +83,7 @@ async function apiRequest<T = Record<string, unknown>>(
     }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
+      headers['X-Auth-Token'] = token;
     }
 
     const res = await fetch(`${API_BASE_URL}/${endpointPath}`, {
@@ -105,13 +106,21 @@ async function apiRequest<T = Record<string, unknown>>(
     const json = (await res.json()) as Record<string, unknown>;
     const ok = res.ok && json.success !== false;
 
+    const jsonError = typeof json.error === 'string' ? json.error : undefined;
+    const jsonMessage = typeof json.message === 'string' ? json.message : undefined;
+    const resolvedError = !ok
+      ? (jsonError && jsonMessage && jsonError !== jsonMessage
+          ? `${jsonError}: ${jsonMessage}`
+          : jsonError || jsonMessage || `HTTP ${res.status}`)
+      : undefined;
+
     return {
       ...(json as Partial<T>),
       success: ok,
       reachable: true,
       syncedToDb: Boolean(json.syncedToDb ?? ok),
-      message: typeof json.message === 'string' ? json.message : undefined,
-      error: typeof json.error === 'string' ? json.error : (!ok ? `HTTP ${res.status}` : undefined),
+      message: jsonMessage,
+      error: resolvedError,
       statusCode: res.status,
       data: json as T,
     };

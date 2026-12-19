@@ -273,6 +273,7 @@ interface BrokerContextType {
   isAdminAuthenticated: boolean;
   authenticatedAdmin: AdminProfile | null;
   adminLogin: (email: string, password: string) => Promise<boolean>;
+  adminLoginError: string | null;
   adminLogout: () => void;
   refreshAdminStateFromServer: () => Promise<boolean>;
   lastServerSyncAt: string | null;
@@ -393,6 +394,12 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return null;
     }
   });
+  const adminAuthTokenRef = useRef<string | null>(adminAuthToken);
+  useEffect(() => {
+    adminAuthTokenRef.current = adminAuthToken;
+  }, [adminAuthToken]);
+
+  const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
   const [clientAuthToken, setClientAuthToken] = useState<string | null>(null);
   const [lastServerSyncAt, setLastServerSyncAt] = useState<string | null>(null);
   const pendingRegPasswordsRef = useRef<Record<string, string>>({});
@@ -400,11 +407,15 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
 
   const adminLogin = async (email: string, pass: string): Promise<boolean> => {
+    setAdminLoginError(null);
     const rawEmail = email.trim().toLowerCase();
     const cleanEmail = rawEmail === 'admin' ? 'admin@admin.com' : rawEmail;
     const cleanPass = pass.trim();
 
-    if (!cleanEmail || !cleanPass) return false;
+    if (!cleanEmail || !cleanPass) {
+      setAdminLoginError('Please enter both your administrator email and password.');
+      return false;
+    }
 
     // Try live cPanel PHP/MySQL authentication first
     const serverRes = await phpApi.login(cleanEmail, cleanPass);
@@ -421,6 +432,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           permissions: Array.isArray(srvAdmin.permissions) ? (srvAdmin.permissions as string[]) : ['ALL'],
         };
         if (serverRes.token) {
+          adminAuthTokenRef.current = serverRes.token;
           setAdminAuthToken(serverRes.token);
           localStorage.setItem(`${STORAGE_KEY}_admin_token`, serverRes.token);
         }
@@ -440,11 +452,22 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return true;
       }
-      // If backend explicitly rejected credentials (401/403) or logged in a non-admin client (200 without isAdmin), deny access
+      // If backend explicitly rejected credentials (401/403) or logged in a non-admin client (200 without isAdmin)
       if (!serverRes.statusCode || serverRes.statusCode < 500) {
+        setAdminLoginError(
+          serverRes.error ||
+            'Access denied. Invalid administrator email or password. Only authorized admin personnel may sign in.'
+        );
         return false;
       }
-      // If server returned 5xx (e.g. database not initialized yet), fall through to local/preview check for assigned root credentials
+      // If server returned 5xx (e.g. database not initialized yet), fall through to assigned root check
+      // and surface diagnostic warning if credentials don't match
+      if (cleanEmail !== 'admin@admin.com' || cleanPass !== 'London12@') {
+        setAdminLoginError(
+          serverRes.error ||
+            'Server database error occurred while verifying credentials. Please check cPanel database configuration.'
+        );
+      }
     }
 
     // Preview fallback when PHP backend is not running locally
@@ -489,6 +512,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           : ADMIN_PROFILES[0]);
 
+      setAdminLoginError(null);
       setIsAdminAuthenticated(true);
       setAuthenticatedAdmin(adminToSet);
       setActiveAdminRole(adminToSet.role);
@@ -505,10 +529,15 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return true;
     }
+    setAdminLoginError(
+      'Access denied. Invalid administrator email or password. Only authorized admin personnel may sign in.'
+    );
     return false;
   };
 
   const adminLogout = () => {
+    setAdminLoginError(null);
+    adminAuthTokenRef.current = null;
     setIsAdminAuthenticated(false);
     setAuthenticatedAdmin(null);
     setAdminAuthToken(null);
@@ -3908,8 +3937,9 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const refreshAdminStateFromServer = async (): Promise<boolean> => {
     if (!isAdminAuthenticated) return false;
+    const activeToken = adminAuthTokenRef.current || adminAuthToken;
     try {
-      const res = await phpApi.getAdminState(adminAuthToken);
+      const res = await phpApi.getAdminState(activeToken);
       if (res && res.success) {
         syncServerClockOffset(res.timestamp);
         setLastServerSyncAt(
@@ -3939,8 +3969,9 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return true;
       }
-      if (res && res.reachable && res.statusCode === 401) {
-        // Admin session cookie expired on server
+      // Only force logout when an actual server-issued token was rejected (avoids kicking out DB-offline root fallback sessions)
+      if (activeToken && res && res.reachable && res.statusCode === 401) {
+        adminAuthTokenRef.current = null;
         setIsAdminAuthenticated(false);
         setAuthenticatedAdmin(null);
         setAdminAuthToken(null);
@@ -3954,15 +3985,18 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return false;
   };
 
-  // Verify admin server cookie session on mount when returning to /admin
+  // Verify admin server cookie/token session on mount when returning to /admin
   useEffect(() => {
     if (!isAdminAuthenticated) return;
+    const initialToken = adminAuthTokenRef.current || adminAuthToken;
+    if (!initialToken) return;
     let cancelled = false;
     phpApi
-      .verifyAdminSession(adminAuthToken)
+      .verifyAdminSession(initialToken)
       .then((res) => {
         if (cancelled || !res) return;
         if (res.authenticated === false) {
+          adminAuthTokenRef.current = null;
           setIsAdminAuthenticated(false);
           setAuthenticatedAdmin(null);
           setAdminAuthToken(null);
@@ -4171,6 +4205,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isAdminAuthenticated,
         authenticatedAdmin,
         adminLogin,
+        adminLoginError,
         adminLogout,
         refreshAdminStateFromServer,
         lastServerSyncAt,

@@ -2,18 +2,23 @@
 # Sterling Wealth Brokerage - Root public_html .htaccess for investproasset.com
 #
 # Handles:
-# 1. Enforcing HTTPS & canonical host (https://investproasset.com)
+# 1. Preserving Authorization & X-Auth-Token headers for PHP under cPanel
 # 2. Preserving AutoSSL / Let's Encrypt .well-known validation paths
-# 3. Allowing direct PHP API execution under /backend/ or /api/
-# 4. Routing React SPA client-side routes (including /admin & /portal) to index.html
-# 5. Blocking .env files and adding security/caching headers
+# 3. Enforcing HTTPS safely (R=307 on POST/PUT/DELETE so login JSON bodies are never dropped)
+# 4. Allowing direct PHP API execution under /backend/ or /api/
+# 5. Routing React SPA client-side routes (including /admin & /portal) to index.html
+# 6. Blocking .env files and adding security/caching headers
 # =====================================================================
+
+<IfModule mod_setenvif.c>
+    SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
 
-    # Preserve Authorization Bearer header for PHP under Apache CGI / FastCGI / PHP-FPM
+    # Preserve Authorization Bearer header for PHP under Apache CGI / FastCGI / PHP-FPM / LiteSpeed
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
@@ -21,26 +26,39 @@
     RewriteCond %{REQUEST_URI} ^/\.well-known/ [NC]
     RewriteRule ^ - [L]
 
-    # 2. Enforce canonical non-www host for investproasset.com without breaking other cPanel domains or Cloudflare HTTPS
+    # 2. Enforce canonical non-www host for investproasset.com without dropping POST login bodies
     RewriteCond %{HTTP_HOST} ^www\.investproasset\.com$ [NC]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$ [NC]
     RewriteRule ^(.*)$ https://investproasset.com/$1 [R=301,L]
+
+    RewriteCond %{HTTP_HOST} ^www\.investproasset\.com$ [NC]
+    RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
+    RewriteRule ^(.*)$ https://investproasset.com/$1 [R=307,L]
+
+    # 3. Enforce HTTPS safely for any domain (skip localhost & preserve POST/PUT/DELETE bodies)
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$ [NC]
+    RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
 
     RewriteCond %{HTTPS} off
     RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
     RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
-    RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
+    RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$ [NC]
+    RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=307,L]
 
-    # 3. Do not rewrite backend PHP API requests
+    # 4. Do not rewrite backend PHP API requests
     RewriteCond %{REQUEST_URI} ^/backend/ [NC,OR]
     RewriteCond %{REQUEST_URI} ^/api/ [NC]
     RewriteRule ^ - [L]
 
-    # 4. Allow existing static files and directories to be served directly
+    # 5. Allow existing static files and directories to be served directly
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^ - [L]
 
-    # 5. Rewrite all other frontend routes to index.html for React SPA
+    # 6. Rewrite all other frontend routes to index.html for React SPA
     RewriteRule ^ index.html [L]
 </IfModule>
 

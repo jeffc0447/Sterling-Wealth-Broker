@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 export const AdminLoginPage: React.FC = () => {
-  const { adminLogin, navigateToPublicPage, siteBranding } = useBroker();
+  const { adminLogin, adminLoginError, navigateToPublicPage, siteBranding } = useBroker();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,7 +36,8 @@ export const AdminLoginPage: React.FC = () => {
       const success = await adminLogin(email, password);
       if (!success) {
         setErrorMsg(
-          'Access denied. Invalid administrator email or password. Only authorized admin personnel may sign in.'
+          adminLoginError ||
+            'Access denied. Invalid administrator email or password. Only authorized admin personnel may sign in.'
         );
       }
     } finally {
@@ -103,13 +104,13 @@ export const AdminLoginPage: React.FC = () => {
 
           {/* Login Form */}
           <div className="p-6 sm:p-8 space-y-5">
-            {errorMsg && (
+            {(errorMsg || adminLoginError) && (
               <div
                 role="alert"
                 className="p-3.5 bg-rose-950/70 border border-rose-500/50 rounded-xl text-xs text-rose-200 flex items-start gap-2.5"
               >
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+                <span>{adminLoginError || errorMsg}</span>
               </div>
             )}
 
@@ -127,6 +128,9 @@ export const AdminLoginPage: React.FC = () => {
                     type="text"
                     required
                     autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="admin@admin.com"

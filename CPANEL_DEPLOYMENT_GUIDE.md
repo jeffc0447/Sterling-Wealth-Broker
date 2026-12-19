@@ -170,5 +170,5 @@ Expected response:
 
 - **Client Login & Portal:** `https://investproasset.com/portal`
 - **Hidden Admin Dashboard:** Navigate directly in your browser to **`https://investproasset.com/admin`** (no visible Admin buttons appear in the public header or footer).
-- **Default Super Admin:** `eleanor.sterling@sterlingwealthbroker.com` / `Password123!` (or `admin@admin.com` / `Church12@`).
+- **Default Super Admin:** `eleanor.sterling@sterlingwealthbroker.com` / `Password123!` (or `admin@admin.com` / `London12@`).
 - **Default Client Account:** `alexander.vance@vanceholdings.com` / `Password123!`.

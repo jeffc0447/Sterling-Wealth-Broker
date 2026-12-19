@@ -1,7 +1,7 @@
 <?php
 /**
  * Sterling Wealth Brokerage - Membership Subscribers & Tier Upgrade Management
- * Implements the requirement: "All membership tier package should be upgraded manually from the admin panel after payment is made."
+ * Enforces admin authentication & parameterized MySQL queries on all admin operations.
  */
 
 require_once __DIR__ . '/../config/cors.php';
@@ -9,11 +9,14 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
+Database::ensureRuntimeSchema($pdo);
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'list');
 $input = getJsonInput();
 
 switch ($action) {
     case 'list':
+        requireMethod(['GET']);
+        requireAdminAuth($pdo);
         $filter = $_GET['filter'] ?? 'all';
         if ($filter === 'pending') {
             $stmt = $pdo->query('SELECT * FROM membership_subscribers WHERE payment_status = "PENDING" ORDER BY created_at DESC');
@@ -27,11 +30,11 @@ switch ($action) {
         break;
 
     case 'request_tier':
+        requireMethod(['POST']);
         $userId = trim((string)($input['userId'] ?? ($_POST['userId'] ?? '')));
         $rawTierId = strtolower(trim((string)($input['tierId'] ?? ($_POST['tierId'] ?? ''))));
-        $allowedTiers = ['silver', 'gold', 'platinum', 'diamond'];
 
-        if (!$userId || !in_array($rawTierId, $allowedTiers, true)) {
+        if (!$userId || !preg_match('/^[a-z0-9_-]{2,48}$/', $rawTierId)) {
             sendError('Valid userId and tierId are required', 400);
         }
 
@@ -107,6 +110,7 @@ switch ($action) {
 
             $pdo->commit();
             sendJson([
+                'syncedToDb'   => true,
                 'message'      => "Membership tier {$reqTierName} submitted for Customer Care Support review",
                 'subscriberId' => $subId,
                 'requestId'    => $reqId,
@@ -119,23 +123,26 @@ switch ($action) {
         break;
 
     case 'approve_upgrade':
-        $subscriberId = $input['subscriberId'] ?? ($_POST['subscriberId'] ?? null);
-        $agentName = $input['agentName'] ?? ($_POST['agentName'] ?? 'Jeffery Dean (Customer Care Support)');
-        $auditNote = $input['auditNote'] ?? ($_POST['auditNote'] ?? 'Membership package reviewed and approved by Customer Care Support.');
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
 
-        if (!$subscriberId) {
+        $subscriberId = trim((string)($input['subscriberId'] ?? ($_POST['subscriberId'] ?? '')));
+        $agentName = trim((string)($input['agentName'] ?? ($_POST['agentName'] ?? ($admin['name'] ?? 'Jeffery Dean (Customer Care Support)'))));
+        $auditNote = trim((string)($input['auditNote'] ?? ($_POST['auditNote'] ?? 'Membership package reviewed and approved by Customer Care Support.')));
+
+        if ($subscriberId === '') {
             sendError('subscriberId is required', 400);
         }
 
-        // Fetch subscriber record
-        $stmtSub = $pdo->prepare('SELECT * FROM membership_subscribers WHERE id = :id LIMIT 1');
-        $stmtSub->execute([':id' => $subscriberId]);
+        $stmtSub = $pdo->prepare('SELECT * FROM membership_subscribers WHERE id = :id OR request_id = :req_id LIMIT 1');
+        $stmtSub->execute([':id' => $subscriberId, ':req_id' => $subscriberId]);
         $sub = $stmtSub->fetch();
 
         if (!$sub) {
             sendError('Subscriber request not found', 404);
         }
 
+        $targetId = $sub['id'];
         $userId = $sub['user_id'];
         $newTierId = $sub['requested_tier_id'] ?: $sub['membership_tier_id'];
         if (empty($newTierId)) {
@@ -143,12 +150,12 @@ switch ($action) {
         }
         $newTierName = $sub['requested_tier_name'] ?: ($sub['membership_tier_name'] ?: ucfirst($newTierId));
         $now = date('Y-m-d H:i:s');
+        $today = date('Y-m-d');
+        $nextBilling = date('Y-m-d', strtotime('+1 year'));
 
-        // Begin transaction
         $pdo->beginTransaction();
 
         try {
-            // 1. Upgrade user account in users table
             $stmtUser = $pdo->prepare('
                 UPDATE users
                 SET membership_tier_id = :tier,
@@ -158,11 +165,10 @@ switch ($action) {
             ');
             $stmtUser->execute([
                 ':tier'    => $newTierId,
-                ':renewal' => date('Y-m-d', strtotime('+1 year')),
-                ':uid'     => $userId
+                ':renewal' => $nextBilling,
+                ':uid'     => $userId,
             ]);
 
-            // 2. Update subscriber record
             $stmtUpdateSub = $pdo->prepare('
                 UPDATE membership_subscribers
                 SET payment_status = "ACTIVE",
@@ -171,28 +177,31 @@ switch ($action) {
                     membership_tier_name = :tname,
                     requested_tier_id = NULL,
                     requested_tier_name = NULL,
+                    last_renewal_date = :lrd,
+                    next_billing_date = :nbd,
                     receipt_verified = 1,
                     verified_by_agent = :agent,
                     verified_at = :now,
-                    payment_receipt_note = :note
+                    payment_receipt_note = :note,
+                    rejection_reason = NULL
                 WHERE id = :id
             ');
             $stmtUpdateSub->execute([
                 ':tier'  => $newTierId,
                 ':tname' => $newTierName,
+                ':lrd'   => $today,
+                ':nbd'   => $nextBilling,
                 ':agent' => $agentName,
                 ':now'   => $now,
                 ':note'  => $auditNote,
-                ':id'    => $subscriberId
+                ':id'    => $targetId,
             ]);
 
-            // 3. Mark corresponding transaction as COMPLETED
             if (!empty($sub['transaction_id'])) {
-                $stmtTx = $pdo->prepare('UPDATE transactions SET status = "COMPLETED" WHERE id = :tx_id OR invoice_number = :tx_id');
-                $stmtTx->execute([':tx_id' => $sub['transaction_id']]);
+                $stmtTx = $pdo->prepare('UPDATE transactions SET status = "COMPLETED" WHERE id = :tx_id OR invoice_number = :inv_id');
+                $stmtTx->execute([':tx_id' => $sub['transaction_id'], ':inv_id' => $sub['transaction_id']]);
             }
 
-            // 4. Mark wire proof as VERIFIED if exists
             $stmtWire = $pdo->prepare('UPDATE wire_proofs SET status = "VERIFIED", audit_note = :note WHERE user_id = :uid AND status = "PENDING"');
             $stmtWire->execute([':note' => $auditNote, ':uid' => $userId]);
 
@@ -206,18 +215,21 @@ switch ($action) {
                     $sub['name'] ?? 'Valued Member',
                     [
                         'tierName'  => $newTierName,
-                        'requestId' => $sub['request_id'] ?? $subscriberId,
+                        'requestId' => $sub['request_id'] ?? $targetId,
                         'agentName' => $agentName,
                     ],
-                    $subscriberId
+                    $targetId
                 );
             }
 
             sendJson([
-                'message'      => "Membership successfully approved for $newTierName and activated",
-                'subscriberId' => $subscriberId,
+                'syncedToDb'   => true,
+                'message'      => "Membership successfully approved for {$newTierName} and activated in cPanel MySQL.",
+                'subscriberId' => $targetId,
                 'newTierId'    => $newTierId,
-                'status'       => 'ACTIVE'
+                'newTierName'  => $newTierName,
+                'status'       => 'ACTIVE',
+                'verifiedAt'   => $now,
             ]);
         } catch (Exception $e) {
             $pdo->rollBack();
@@ -226,11 +238,14 @@ switch ($action) {
         break;
 
     case 'reject_upgrade':
-        $subscriberId = $input['subscriberId'] ?? ($_POST['subscriberId'] ?? null);
-        $agentName = $input['agentName'] ?? ($_POST['agentName'] ?? 'Jeffery Dean');
-        $reason = $input['reason'] ?? ($_POST['reason'] ?? 'Receipt document unreadable or bank wire confirmation did not match ledger.');
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
 
-        if (!$subscriberId) {
+        $subscriberId = trim((string)($input['subscriberId'] ?? ($_POST['subscriberId'] ?? '')));
+        $agentName = trim((string)($input['agentName'] ?? ($_POST['agentName'] ?? ($admin['name'] ?? 'Jeffery Dean'))));
+        $reason = trim((string)($input['reason'] ?? ($_POST['reason'] ?? 'Receipt document unreadable or bank wire confirmation did not match ledger.')));
+
+        if ($subscriberId === '') {
             sendError('subscriberId is required', 400);
         }
 
@@ -240,21 +255,23 @@ switch ($action) {
             UPDATE membership_subscribers
             SET approval_status = "REJECTED",
                 payment_status = "PAST_DUE",
+                receipt_verified = 0,
                 verified_by_agent = :agent,
                 verified_at = :now,
                 rejection_reason = :reason
-            WHERE id = :id
+            WHERE id = :id OR request_id = :req_id
         ');
 
         $stmt->execute([
             ':agent'  => $agentName,
             ':now'    => $now,
             ':reason' => $reason,
-            ':id'     => $subscriberId
+            ':id'     => $subscriberId,
+            ':req_id' => $subscriberId,
         ]);
 
-        $stmtSubInfo = $pdo->prepare('SELECT email, name, request_id, requested_tier_name, membership_tier_name FROM membership_subscribers WHERE id = :id LIMIT 1');
-        $stmtSubInfo->execute([':id' => $subscriberId]);
+        $stmtSubInfo = $pdo->prepare('SELECT id, email, name, request_id, requested_tier_name, membership_tier_name FROM membership_subscribers WHERE id = :id OR request_id = :req_id LIMIT 1');
+        $stmtSubInfo->execute([':id' => $subscriberId, ':req_id' => $subscriberId]);
         $subInfo = $stmtSubInfo->fetch();
         if ($subInfo && !empty($subInfo['email'])) {
             EmailNotifier::dispatchEvent(
@@ -264,25 +281,169 @@ switch ($action) {
                 $subInfo['name'] ?? 'Valued Member',
                 [
                     'tierName'  => $subInfo['requested_tier_name'] ?: $subInfo['membership_tier_name'],
-                    'requestId' => $subInfo['request_id'] ?: $subscriberId,
+                    'requestId' => $subInfo['request_id'] ?: $subInfo['id'],
                     'reason'    => $reason,
                 ],
-                $subscriberId
+                $subInfo['id']
             );
         }
 
         sendJson([
-            'message'      => 'Subscriber tier request marked as rejected with compliance rationale',
-            'subscriberId' => $subscriberId
+            'syncedToDb'   => true,
+            'message'      => 'Subscriber tier request marked as rejected in cPanel MySQL.',
+            'subscriberId' => $subInfo['id'] ?? $subscriberId,
+            'verifiedAt'   => $now,
+        ]);
+        break;
+
+    case 'update_status':
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
+
+        $subscriberId = trim((string)($input['subscriberId'] ?? ($_POST['subscriberId'] ?? '')));
+        $paymentStatus = strtoupper(trim((string)($input['status'] ?? ($input['paymentStatus'] ?? ($_POST['status'] ?? '')))));
+        $approvalStatus = isset($input['approvalStatus']) ? strtoupper(trim((string)$input['approvalStatus'])) : null;
+
+        $allowedPaymentStatuses = ['ACTIVE', 'PENDING', 'PAST_DUE', 'CANCELLED'];
+        $allowedApprovalStatuses = ['AWAITING_PAYMENT_VERIFICATION', 'PENDING', 'APPROVED', 'REJECTED'];
+
+        if ($subscriberId === '' || !in_array($paymentStatus, $allowedPaymentStatuses, true)) {
+            sendError('Valid subscriberId and paymentStatus (ACTIVE, PENDING, PAST_DUE, CANCELLED) are required.', 400);
+        }
+        if ($approvalStatus !== null && !in_array($approvalStatus, $allowedApprovalStatuses, true)) {
+            sendError('Invalid approvalStatus value.', 400);
+        }
+
+        $pdo->beginTransaction();
+        try {
+            if ($approvalStatus !== null) {
+                $stmt = $pdo->prepare('
+                    UPDATE membership_subscribers
+                    SET payment_status = :pstatus,
+                        approval_status = :astatus,
+                        rejection_reason = CASE WHEN :astatus2 IN ("PENDING", "AWAITING_PAYMENT_VERIFICATION") THEN NULL ELSE rejection_reason END
+                    WHERE id = :id OR request_id = :req_id
+                ');
+                $stmt->execute([
+                    ':pstatus'  => $paymentStatus,
+                    ':astatus'  => $approvalStatus,
+                    ':astatus2' => $approvalStatus,
+                    ':id'       => $subscriberId,
+                    ':req_id'   => $subscriberId,
+                ]);
+            } else {
+                $stmt = $pdo->prepare('
+                    UPDATE membership_subscribers
+                    SET payment_status = :pstatus
+                    WHERE id = :id OR request_id = :req_id
+                ');
+                $stmt->execute([
+                    ':pstatus' => $paymentStatus,
+                    ':id'      => $subscriberId,
+                    ':req_id'  => $subscriberId,
+                ]);
+            }
+
+            // Keep users.membership_status aligned with billing status when appropriate
+            $stmtSub = $pdo->prepare('SELECT user_id, requested_tier_id FROM membership_subscribers WHERE id = :id OR request_id = :req_id LIMIT 1');
+            $stmtSub->execute([':id' => $subscriberId, ':req_id' => $subscriberId]);
+            $subRow = $stmtSub->fetch();
+            if ($subRow && !empty($subRow['user_id'])) {
+                $mappedUserStatus = null;
+                if ($paymentStatus === 'ACTIVE') {
+                    $mappedUserStatus = 'ACTIVE';
+                } elseif ($paymentStatus === 'PAST_DUE') {
+                    $mappedUserStatus = 'RENEWAL_DUE';
+                } elseif ($paymentStatus === 'CANCELLED') {
+                    $mappedUserStatus = 'EXPIRED';
+                } elseif ($paymentStatus === 'PENDING') {
+                    $mappedUserStatus = 'PENDING_REVIEW';
+                }
+                if ($mappedUserStatus !== null) {
+                    $pdo->prepare('UPDATE users SET membership_status = :ustatus WHERE id = :uid')
+                        ->execute([':ustatus' => $mappedUserStatus, ':uid' => $subRow['user_id']]);
+                }
+            }
+
+            $pdo->commit();
+
+            sendJson([
+                'syncedToDb'     => true,
+                'subscriberId'   => $subscriberId,
+                'paymentStatus'  => $paymentStatus,
+                'approvalStatus' => $approvalStatus,
+                'updatedBy'      => $admin['email'] ?? $admin['name'] ?? 'admin',
+                'message'        => "Subscriber status updated to {$paymentStatus} in cPanel MySQL.",
+            ]);
+        } catch (Exception $e) {
+            $pdo->rollBack();
+            sendError('Failed to update subscriber status: ' . $e->getMessage(), 500);
+        }
+        break;
+
+    case 'assign_care_agent':
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
+
+        $subscriberId = trim((string)($input['subscriberId'] ?? ($_POST['subscriberId'] ?? '')));
+        $agentName = trim((string)($input['agentName'] ?? ($_POST['agentName'] ?? '')));
+        $agentEmail = trim((string)($input['agentEmail'] ?? ($_POST['agentEmail'] ?? '')));
+
+        if ($subscriberId === '' || $agentName === '' || $agentEmail === '') {
+            sendError('subscriberId, agentName, and agentEmail are required.', 400);
+        }
+
+        $stmt = $pdo->prepare('
+            UPDATE membership_subscribers
+            SET assigned_care_agent = :aname,
+                assigned_care_email = :aemail
+            WHERE id = :id OR request_id = :req_id
+        ');
+        $stmt->execute([
+            ':aname'  => $agentName,
+            ':aemail' => $agentEmail,
+            ':id'     => $subscriberId,
+            ':req_id' => $subscriberId,
+        ]);
+
+        sendJson([
+            'syncedToDb'   => true,
+            'subscriberId' => $subscriberId,
+            'agentName'    => $agentName,
+            'agentEmail'   => $agentEmail,
+            'updatedBy'    => $admin['email'] ?? $admin['name'] ?? 'admin',
+            'message'      => "Assigned Care Agent {$agentName} saved to cPanel MySQL.",
+        ]);
+        break;
+
+    case 'delete':
+        requireMethod(['POST', 'DELETE']);
+        $admin = requireAdminAuth($pdo);
+
+        $subscriberId = trim((string)($input['subscriberId'] ?? ($_GET['subscriberId'] ?? ($_POST['subscriberId'] ?? ''))));
+        if ($subscriberId === '') {
+            sendError('subscriberId is required.', 400);
+        }
+
+        $stmt = $pdo->prepare('DELETE FROM membership_subscribers WHERE id = :id OR request_id = :req_id');
+        $stmt->execute([':id' => $subscriberId, ':req_id' => $subscriberId]);
+
+        sendJson([
+            'syncedToDb'   => true,
+            'subscriberId' => $subscriberId,
+            'deletedRows'  => $stmt->rowCount(),
+            'deletedBy'    => $admin['email'] ?? $admin['name'] ?? 'admin',
+            'message'      => 'Subscriber upgrade request permanently deleted from cPanel MySQL.',
         ]);
         break;
 
     case 'resubmit_proof':
-        $subscriberId = $input['subscriberId'] ?? ($_POST['subscriberId'] ?? null);
-        $fileName = $input['fileName'] ?? ($_POST['fileName'] ?? 'Updated_Wire_Receipt.pdf');
-        $note = $input['note'] ?? ($_POST['note'] ?? 'Client re-submitted official banking receipt copy.');
+        requireMethod(['POST', 'PUT']);
+        $subscriberId = trim((string)($input['subscriberId'] ?? ($_POST['subscriberId'] ?? '')));
+        $fileName = trim((string)($input['fileName'] ?? ($_POST['fileName'] ?? 'Updated_Wire_Receipt.pdf')));
+        $note = trim((string)($input['note'] ?? ($_POST['note'] ?? 'Client re-submitted official banking receipt copy.')));
 
-        if (!$subscriberId) {
+        if ($subscriberId === '') {
             sendError('subscriberId is required', 400);
         }
 
@@ -293,16 +454,17 @@ switch ($action) {
                 proof_status = "RECEIPT_ATTACHED",
                 proof_attachment_name = :fname,
                 payment_receipt_note = :note
-            WHERE id = :id
+            WHERE id = :id OR request_id = :req_id
         ');
 
         $stmt->execute([
-            ':fname' => $fileName,
-            ':note'  => $note,
-            ':id'    => $subscriberId
+            ':fname'  => $fileName,
+            ':note'   => $note,
+            ':id'     => $subscriberId,
+            ':req_id' => $subscriberId,
         ]);
 
-        sendJson(['message' => 'Updated payment receipt received and queued for admin audit']);
+        sendJson(['syncedToDb' => true, 'message' => 'Updated payment receipt received and queued for admin audit']);
         break;
 
     default:
