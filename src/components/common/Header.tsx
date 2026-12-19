@@ -104,7 +104,6 @@ export const Header: React.FC = () => {
     tiers,
     isAdminAuthenticated,
     adminLogout,
-    setShowAdminLoginModal,
     setShowLoginModal,
     openRegistrationWithTier,
     isClientAuthenticated,

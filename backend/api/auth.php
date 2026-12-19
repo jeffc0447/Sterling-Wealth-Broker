@@ -24,16 +24,30 @@ switch ($action) {
         }
 
         // 1. Check admins table first (case-insensitive) so admin logins are never shadowed by client user rows
-        $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE LOWER(email) = LOWER(:email) LIMIT 1');
-        $stmtAdmin->execute([':email' => $email]);
-        $admin = $stmtAdmin->fetch();
+        try {
+            $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+            $stmtAdmin->execute([':email' => $email]);
+            $admin = $stmtAdmin->fetch();
+        } catch (Throwable $e) {
+            sendError('Database schema not initialized yet on cPanel. Please run backend/install.php or import backend/database/schema.sql.', 500);
+        }
 
         if ($admin) {
             $adminPass = !empty($admin['password_hash'])
                 ? (string)$admin['password_hash']
                 : (string)($admin['password'] ?? '');
 
-            if ($adminPass !== '' && password_verify($password, $adminPass)) {
+            $isPasswordValid = ($adminPass !== '' && password_verify($password, $adminPass));
+            if (!$isPasswordValid && $adminPass !== '' && hash_equals($adminPass, $password)) {
+                // Upgrade any manually entered plaintext hash in phpMyAdmin to bcrypt
+                $isPasswordValid = true;
+                try {
+                    $rehash = password_hash($password, PASSWORD_BCRYPT);
+                    $pdo->prepare('UPDATE admins SET password_hash = :h WHERE id = :id')->execute([':h' => $rehash, ':id' => $admin['id']]);
+                } catch (Throwable $ignored) {}
+            }
+
+            if ($isPasswordValid) {
                 unset($admin['password'], $admin['password_hash']);
                 $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
                 unset($admin['permissions_json']);

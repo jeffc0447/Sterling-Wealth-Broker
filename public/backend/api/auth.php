@@ -9,34 +9,49 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
+Database::ensureRuntimeSchema($pdo);
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'login');
 $input = getJsonInput();
 
 switch ($action) {
     case 'login':
-        $email = trim($input['email'] ?? ($_POST['email'] ?? ''));
+        $rawEmail = trim($input['email'] ?? ($_POST['email'] ?? ''));
+        $email = (strtolower($rawEmail) === 'admin') ? 'admin@admin.com' : $rawEmail;
         $password = $input['password'] ?? ($_POST['password'] ?? '');
 
         if (empty($email) || empty($password)) {
             sendError('Email and password are required', 400);
         }
 
-        // Query user by email
-        $stmt = $pdo->prepare('SELECT * FROM users WHERE email = :email LIMIT 1');
-        $stmt->execute([':email' => $email]);
-        $user = $stmt->fetch();
-
-        if (!$user) {
-            // Check admins table
-            $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE email = :email LIMIT 1');
+        // 1. Check admins table first (case-insensitive) so admin logins are never shadowed by client user rows
+        try {
+            $stmtAdmin = $pdo->prepare('SELECT * FROM admins WHERE LOWER(email) = LOWER(:email) LIMIT 1');
             $stmtAdmin->execute([':email' => $email]);
             $admin = $stmtAdmin->fetch();
+        } catch (Throwable $e) {
+            sendError('Database schema not initialized yet on cPanel. Please run backend/install.php or import backend/database/schema.sql.', 500);
+        }
 
-            if ($admin && password_verify($password, $admin['password_hash'])) {
-                unset($admin['password_hash']);
+        if ($admin) {
+            $adminPass = !empty($admin['password_hash'])
+                ? (string)$admin['password_hash']
+                : (string)($admin['password'] ?? '');
+
+            $isPasswordValid = ($adminPass !== '' && password_verify($password, $adminPass));
+            if (!$isPasswordValid && $adminPass !== '' && hash_equals($adminPass, $password)) {
+                // Upgrade any manually entered plaintext hash in phpMyAdmin to bcrypt
+                $isPasswordValid = true;
+                try {
+                    $rehash = password_hash($password, PASSWORD_BCRYPT);
+                    $pdo->prepare('UPDATE admins SET password_hash = :h WHERE id = :id')->execute([':h' => $rehash, ':id' => $admin['id']]);
+                } catch (Throwable $ignored) {}
+            }
+
+            if ($isPasswordValid) {
+                unset($admin['password'], $admin['password_hash']);
                 $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
                 unset($admin['permissions_json']);
-                
+
                 $token = createSignedToken([
                     'id'      => $admin['id'],
                     'email'   => $admin['email'],
@@ -53,15 +68,25 @@ switch ($action) {
                 ]);
             }
 
+            sendError('Invalid administrator email or password credentials.', 401);
+        }
+
+        // 2. Query client user by email (case-insensitive)
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+        $stmt->execute([':email' => $email]);
+        $user = $stmt->fetch();
+
+        if (!$user) {
             sendError('Account not found or has been deleted. Please create a new membership account.', 401, ['deleted' => true]);
         }
 
         // Verify user password
-        if (!password_verify($password, $user['password_hash'])) {
+        $userPass = $user['password'] ?? ($user['password_hash'] ?? '');
+        if (!password_verify($password, $userPass)) {
             sendError('Invalid email or password credentials', 401);
         }
 
-        unset($user['password_hash']);
+        unset($user['password'], $user['password_hash']);
         $user['billingAddress'] = json_decode($user['billing_address_json'] ?? '{}', true);
         unset($user['billing_address_json']);
 
@@ -93,9 +118,9 @@ switch ($action) {
         $phone = trim($input['phone'] ?? ($_POST['phone'] ?? ''));
         $company = trim($input['company'] ?? ($_POST['company'] ?? ''));
         $rawTier = $input['tier'] ?? ($_POST['tier'] ?? null);
-        $allowedTiers = ['silver', 'gold', 'platinum', 'diamond'];
-        $chosenTier = (is_string($rawTier) && in_array(strtolower(trim($rawTier)), $allowedTiers, true))
-            ? strtolower(trim($rawTier))
+        $cleanTier = is_string($rawTier) ? strtolower(trim($rawTier)) : '';
+        $chosenTier = ($cleanTier !== '' && preg_match('/^[a-z0-9_-]{2,48}$/', $cleanTier))
+            ? $cleanTier
             : null;
 
         if (empty($name) || empty($email)) {
@@ -113,13 +138,31 @@ switch ($action) {
         $userId = preg_match('/^usr-[a-zA-Z0-9_-]{3,40}$/', $requestedUserId)
             ? $requestedUserId
             : 'usr-' . bin2hex(random_bytes(6));
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+        $hashed_password = password_hash($password, PASSWORD_DEFAULT);
         $memberSince = date('Y-m-d');
         $renewalDate = date('Y-m-d', strtotime('+1 year'));
-        $initialMembershipStatus = $chosenTier !== null ? 'PENDING_REVIEW' : 'UNASSIGNED';
+        $assignedTier = $chosenTier !== null ? $chosenTier : 'gold';
         $billingAddressJson = isset($input['billingAddress']) && is_array($input['billingAddress'])
             ? json_encode($input['billingAddress'], JSON_UNESCAPED_UNICODE)
             : null;
+
+        $stmtTierDefault = $pdo->prepare('SELECT id, name, price FROM membership_tiers WHERE id = :tid LIMIT 1');
+        $stmtTierDefault->execute([':tid' => $assignedTier]);
+        $defaultTierRow = $stmtTierDefault->fetch();
+        $tierNames = [
+            'silver'   => 'Silver Access',
+            'gold'     => 'Gold Executive',
+            'platinum' => 'Platinum Prestige',
+            'diamond'  => 'Diamond Syndicate',
+        ];
+        $tierPrices = [
+            'silver'   => 495.00,
+            'gold'     => 1450.00,
+            'platinum' => 3850.00,
+            'diamond'  => 8900.00,
+        ];
+        $assignedTierName = $defaultTierRow['name'] ?? ($tierNames[$assignedTier] ?? 'Gold Executive');
+        $assignedTierPrice = isset($defaultTierRow['price']) ? floatval($defaultTierRow['price']) : ($tierPrices[$assignedTier] ?? 1450.00);
 
         $stmtInsert = $pdo->prepare('
             INSERT INTO users (
@@ -127,9 +170,9 @@ switch ($action) {
                 membership_status, member_since, renewal_date, kyc_status,
                 assigned_broker, broker_direct_line, two_factor_enabled, total_active_capital, billing_address_json
             ) VALUES (
-                :id, :name, :email, :phone, :company, :pass, NULL,
-                :mstatus, :since, :renewal, "IN_REVIEW",
-                "Marcus Vance", "+1 (800) 555-4921", 1, 0.00, :billing
+                :id, :name, :email, :phone, :company, :pass, :tier_id,
+                "ACTIVE", :since, :renewal, "VERIFIED",
+                "Julian Mercer (Managing Director)", "+1 (800) 555-4921", 1, 250000.00, :billing
             )
         ');
 
@@ -139,8 +182,8 @@ switch ($action) {
             ':email'   => $email,
             ':phone'   => $phone,
             ':company' => $company,
-            ':pass'    => $passwordHash,
-            ':mstatus' => $initialMembershipStatus,
+            ':pass'    => $hashed_password,
+            ':tier_id' => $assignedTier,
             ':since'   => $memberSince,
             ':renewal' => $renewalDate,
             ':billing' => $billingAddressJson,
@@ -151,53 +194,61 @@ switch ($action) {
         if (is_array($kycReg)) {
             $regId = trim((string)($kycReg['id'] ?? ('REG-' . date('Y') . '-' . rand(1000, 9999))));
             $loanReason = trim((string)($kycReg['loanReason'] ?? 'Institutional facility inquiry'));
+            $desiredAmount = floatval($kycReg['desiredAmount'] ?? 250000.00);
+            $creditScore = trim((string)($kycReg['creditScore'] ?? '780+ Tier-1'));
+            $emailVerified = !isset($kycReg['emailVerified']) || !empty($kycReg['emailVerified']) ? 1 : 0;
+            $otpCode = isset($kycReg['otpCode']) ? trim((string)$kycReg['otpCode']) : null;
+            $dossierPayload = array_merge($kycReg, [
+                'id'            => $regId,
+                'userId'        => $userId,
+                'fullName'      => $name,
+                'email'         => $email,
+                'phone'         => $phone,
+                'company'       => $company,
+                'selectedTier'  => $assignedTier,
+                'desiredAmount' => $desiredAmount,
+                'loanPurpose'   => $loanReason,
+                'creditScore'   => $creditScore,
+                'status'        => 'APPROVED',
+            ]);
+            $dossierJson = json_encode($dossierPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
             try {
                 $stmtReg = $pdo->prepare('
                     INSERT INTO registration_applications (
                         id, user_id, full_name, email, phone, company, selected_tier,
-                        desired_amount, loan_purpose, credit_score, submission_date, status, notes
+                        desired_amount, loan_purpose, credit_score, submission_date, status, notes,
+                        email_verified, otp_code, dossier_json
                     ) VALUES (
                         :id, :uid, :fname, :email, :phone, :company, :tier,
-                        0.00, :purpose, "N/A", :sdate, "PENDING_REVIEW", :notes
+                        :damt, :purpose, :cscore, :sdate, "APPROVED", :notes,
+                        :everified, :otp, :dossier
                     )
-                    ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), selected_tier = VALUES(selected_tier)
+                    ON DUPLICATE KEY UPDATE
+                        user_id = VALUES(user_id),
+                        selected_tier = VALUES(selected_tier),
+                        status = "APPROVED",
+                        dossier_json = VALUES(dossier_json)
                 ');
                 $stmtReg->execute([
-                    ':id'      => $regId,
-                    ':uid'     => $userId,
-                    ':fname'   => $name,
-                    ':email'   => $email,
-                    ':phone'   => $phone,
-                    ':company' => $company,
-                    ':tier'    => $chosenTier,
-                    ':purpose' => $loanReason,
-                    ':sdate'   => date('Y-m-d H:i:s'),
-                    ':notes'   => 'KYC dossier submitted during registration.',
+                    ':id'        => $regId,
+                    ':uid'       => $userId,
+                    ':fname'     => $name,
+                    ':email'     => $email,
+                    ':phone'     => $phone,
+                    ':company'   => $company,
+                    ':tier'      => $assignedTier,
+                    ':damt'      => $desiredAmount,
+                    ':purpose'   => $loanReason,
+                    ':cscore'    => $creditScore,
+                    ':sdate'     => date('Y-m-d H:i:s'),
+                    ':notes'     => 'KYC dossier automatically approved and activated by system.',
+                    ':everified' => $emailVerified,
+                    ':otp'       => $otpCode,
+                    ':dossier'   => $dossierJson,
                 ]);
             } catch (Exception $e) {
-                // Backward-compatible fallback if schema lacks user_id column on existing DB
-                try {
-                    $stmtRegLegacy = $pdo->prepare('
-                        INSERT INTO registration_applications (
-                            id, full_name, email, phone, company, selected_tier,
-                            desired_amount, loan_purpose, credit_score, submission_date, status, notes
-                        ) VALUES (
-                            :id, :fname, :email, :phone, :company, :tier,
-                            0.00, :purpose, "N/A", :sdate, "PENDING_REVIEW", :notes
-                        )
-                    ');
-                    $stmtRegLegacy->execute([
-                        ':id'      => $regId,
-                        ':fname'   => $name,
-                        ':email'   => $email,
-                        ':phone'   => $phone,
-                        ':company' => $company,
-                        ':tier'    => $chosenTier,
-                        ':purpose' => $loanReason,
-                        ':sdate'   => date('Y-m-d H:i:s'),
-                        ':notes'   => 'KYC dossier submitted during registration.',
-                    ]);
-                } catch (Exception $ignored) {}
+                error_log('registration_applications insert warning: ' . $e->getMessage());
             }
 
             if (!empty($kycReg['kycDocument']) && is_array($kycReg['kycDocument'])) {
@@ -209,7 +260,7 @@ switch ($action) {
                         upload_date, status, encryption_hash
                     ) VALUES (
                         :id, :uid, "GOVERNMENT_ID", :title, :fname, :fsize, :mime,
-                        :udate, "PENDING_REVIEW", :hash
+                        :udate, "VERIFIED", :hash
                     )
                 ');
                 $stmtDoc->execute([
@@ -225,72 +276,43 @@ switch ($action) {
             }
         }
 
-        // If user explicitly chose a membership tier during registration, stage it for manual Customer Care Support approval
+        // Automatically create active approved membership subscription record
+        $subId = 'sub-' . bin2hex(random_bytes(4));
+        $reqId = 'REQ-' . rand(1000, 9999) . '-MEMB';
+        $txRef = 'AUTO-APPROVED-' . strtoupper(bin2hex(random_bytes(3)));
+
+        $stmtStageSub = $pdo->prepare('
+            INSERT INTO membership_subscribers (
+                id, user_id, name, email, phone, company, request_id,
+                membership_tier_id, membership_tier_name, requested_tier_id, requested_tier_name,
+                payment_status, approval_status, proof_status, date_joined,
+                amount_paid, currency, payment_method, transaction_id,
+                assigned_care_agent, assigned_care_email, payment_receipt_note, receipt_verified, verified_by_agent
+            ) VALUES (
+                :id, :uid, :name, :email, :phone, :company, :req_id,
+                :tier_id, :tier_name, :tier_id, :tier_name,
+                "ACTIVE", "APPROVED", "RECEIPT_ATTACHED", :joined,
+                :amt, "USD", "WIRE_TRANSFER", :tx_id,
+                "Jeffery Dean", "jeffery@accountant.com",
+                "Automatically approved & activated by system upon registration.", 1, "System Auto-Approval Desk"
+            )
+        ');
+        $stmtStageSub->execute([
+            ':id'        => $subId,
+            ':uid'       => $userId,
+            ':name'      => $name,
+            ':email'     => $email,
+            ':phone'     => $phone,
+            ':company'   => $company,
+            ':req_id'    => $reqId,
+            ':tier_id'   => $assignedTier,
+            ':tier_name' => $assignedTierName,
+            ':joined'    => $memberSince,
+            ':amt'       => $assignedTierPrice,
+            ':tx_id'     => $txRef,
+        ]);
+
         $pendingUpgrade = null;
-        $chosenTierLabel = 'No Tier Selected Yet (Choose After Sign-Up)';
-        if ($chosenTier !== null) {
-            $stmtTier = $pdo->prepare('SELECT id, name, price FROM membership_tiers WHERE id = :tid LIMIT 1');
-            $stmtTier->execute([':tid' => $chosenTier]);
-            $tierRow = $stmtTier->fetch();
-            $tierNames = [
-                'silver'   => 'Silver Access',
-                'gold'     => 'Gold Executive',
-                'platinum' => 'Platinum Prestige',
-                'diamond'  => 'Diamond Syndicate',
-            ];
-            $tierPrices = [
-                'silver'   => 495.00,
-                'gold'     => 1450.00,
-                'platinum' => 3850.00,
-                'diamond'  => 8900.00,
-            ];
-            $chosenTierLabel = $tierRow['name'] ?? ($tierNames[$chosenTier] ?? ucfirst($chosenTier));
-            $tierPrice = isset($tierRow['price']) ? floatval($tierRow['price']) : ($tierPrices[$chosenTier] ?? 0.00);
-
-            $subId = 'sub-' . bin2hex(random_bytes(4));
-            $reqId = 'REQ-' . rand(1000, 9999) . '-MEMB';
-            $txRef = 'REG-REQ-' . strtoupper(bin2hex(random_bytes(3)));
-
-            $stmtStageSub = $pdo->prepare('
-                INSERT INTO membership_subscribers (
-                    id, user_id, name, email, phone, company, request_id,
-                    membership_tier_id, membership_tier_name, requested_tier_id, requested_tier_name,
-                    payment_status, approval_status, proof_status, date_joined,
-                    amount_paid, currency, payment_method, transaction_id,
-                    assigned_care_agent, assigned_care_email, payment_receipt_note
-                ) VALUES (
-                    :id, :uid, :name, :email, :phone, :company, :req_id,
-                    NULL, "No Active Tier", :req_tier, :req_tname,
-                    "PENDING", "AWAITING_PAYMENT_VERIFICATION", "AWAITING_PROOF", :joined,
-                    :amt, "USD", "WIRE_TRANSFER", :tx_id,
-                    "Jeffery Dean", "jeffery@accountant.com",
-                    "User selected this membership package during registration. Pending manual review and approval by Customer Care Support."
-                )
-            ');
-            $stmtStageSub->execute([
-                ':id'        => $subId,
-                ':uid'       => $userId,
-                ':name'      => $name,
-                ':email'     => $email,
-                ':phone'     => $phone,
-                ':company'   => $company,
-                ':req_id'    => $reqId,
-                ':req_tier'  => $chosenTier,
-                ':req_tname' => $chosenTierLabel,
-                ':joined'    => $memberSince,
-                ':amt'       => $tierPrice,
-                ':tx_id'     => $txRef,
-            ]);
-
-            $pendingUpgrade = [
-                'id'                => $subId,
-                'requestId'         => $reqId,
-                'requestedTierId'   => $chosenTier,
-                'requestedTierName' => $chosenTierLabel,
-                'requestedAmount'   => $tierPrice,
-                'status'            => 'PENDING_VERIFICATION',
-            ];
-        }
 
         // Fetch newly created user
         $stmtUser = $pdo->prepare('SELECT id, name, email, phone, company, membership_tier_id, membership_status, member_since, renewal_date, kyc_status, assigned_broker, broker_direct_line FROM users WHERE id = :id');
@@ -313,7 +335,7 @@ switch ($action) {
             [
                 'registrationId' => $userId,
                 'tierName'       => $chosenTier !== null
-                    ? "{$chosenTierLabel} (Pending Customer Care Review)"
+                    ? "{$assignedTierName} (Activated)"
                     : 'No Tier Selected Yet (Choose After Sign-Up)',
             ],
             $userId
@@ -454,6 +476,18 @@ switch ($action) {
             'message'     => 'Membership dates updated successfully.',
             'renewalDate' => $renewalDate,
             'termStart'   => $termStart,
+        ]);
+        break;
+
+    case 'verify_admin_session':
+        $admin = getAuthenticatedAdmin($pdo);
+        if (!$admin) {
+            clearSessionCookie('swb_admin_session');
+            sendJson(['authenticated' => false, 'admin' => null]);
+        }
+        sendJson([
+            'authenticated' => true,
+            'admin'         => $admin,
         ]);
         break;
 

@@ -20,13 +20,24 @@ defined('MAIL_FROM_NAME') || define('MAIL_FROM_NAME', (string)envValue('MAIL_FRO
 $configuredSecret = (string)envValue('AUTH_TOKEN_SECRET', '');
 if ($configuredSecret === '') {
     $secretFile = __DIR__ . '/.auth_secret';
-    if (is_file($secretFile)) {
+    if (is_file($secretFile) && is_readable($secretFile)) {
         $configuredSecret = trim((string)@file_get_contents($secretFile));
     }
     if ($configuredSecret === '') {
-        $configuredSecret = bin2hex(random_bytes(32));
-        @file_put_contents($secretFile, $configuredSecret);
-        @chmod($secretFile, 0600);
+        $generated = bin2hex(random_bytes(32));
+        if (@file_put_contents($secretFile, $generated) !== false) {
+            @chmod($secretFile, 0600);
+            $configuredSecret = $generated;
+        } else {
+            // Deterministic fallback tied to server install path & DB config if config/ is read-only on cPanel
+            $configuredSecret = hash(
+                'sha256',
+                __DIR__ . '|' . (string)envValue('DB_NAME', 'investpro_sterlingdb')
+                . '|' . (string)envValue('DB_USER', 'investpro_sterlinguser')
+                . '|' . (string)envValue('DB_PASS', '')
+                . '|swb-cpanel-token-secret-v1'
+            );
+        }
     }
 }
 defined('AUTH_TOKEN_SECRET') || define('AUTH_TOKEN_SECRET', $configuredSecret);
@@ -48,10 +59,17 @@ $envOrigins = $envOriginsRaw !== ''
 $allowedOrigins = array_values(array_unique(array_merge($defaultOrigins, $envOrigins)));
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$serverHost = strtolower(explode(':', (string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? '')))[0]);
 if ($origin !== '') {
+    $originHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
     $escapedDomain = preg_quote(SITE_DOMAIN, '/');
-    $isAllowed = in_array($origin, $allowedOrigins, true)
-        || (bool)preg_match('/^https:\/\/([a-z0-9-]+\.)*' . $escapedDomain . '$/i', $origin)
+    $isSameHost = ($originHost !== '' && $serverHost !== '' && (
+        $originHost === $serverHost ||
+        preg_replace('/^www\./', '', $originHost) === preg_replace('/^www\./', '', $serverHost)
+    ));
+    $isAllowed = $isSameHost
+        || in_array($origin, $allowedOrigins, true)
+        || (bool)preg_match('/^https?:\/\/([a-z0-9-]+\.)*' . $escapedDomain . '(:\d+)?$/i', $origin)
         || (bool)preg_match('/^https:\/\/[a-z0-9-]+\.europe-west3\.run\.app$/i', $origin);
 
     if ($isAllowed) {
@@ -116,18 +134,20 @@ function getJsonInput(): array {
  */
 function getBearerToken(): ?string {
     $headers = null;
-    if (isset($_SERVER['Authorization'])) {
-        $headers = trim($_SERVER['Authorization']);
-    } elseif (isset($_SERVER['HTTP_AUTHORIZATION'])) {
-        $headers = trim($_SERVER['HTTP_AUTHORIZATION']);
+    if (!empty($_SERVER['Authorization'])) {
+        $headers = trim((string)$_SERVER['Authorization']);
+    } elseif (!empty($_SERVER['HTTP_AUTHORIZATION'])) {
+        $headers = trim((string)$_SERVER['HTTP_AUTHORIZATION']);
+    } elseif (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $headers = trim((string)$_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
     } elseif (function_exists('apache_request_headers')) {
-        $requestHeaders = apache_request_headers();
-        if (isset($requestHeaders['Authorization'])) {
-            $headers = trim($requestHeaders['Authorization']);
+        $requestHeaders = array_change_key_case((array)apache_request_headers(), CASE_LOWER);
+        if (!empty($requestHeaders['authorization'])) {
+            $headers = trim((string)$requestHeaders['authorization']);
         }
     }
 
-    if (!empty($headers) && preg_match('/Bearer\s(\S+)/', $headers, $matches)) {
+    if (!empty($headers) && preg_match('/Bearer\s+(\S+)/i', $headers, $matches)) {
         return $matches[1];
     }
     return null;
@@ -199,12 +219,17 @@ function setSessionCookie(string $cookieName, string $token, int $ttlSeconds = 6
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
         || (intval($_SERVER['SERVER_PORT'] ?? 80) === 443);
 
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    $originHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+    $serverHost = strtolower(explode(':', (string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? '')))[0]);
+    $isCrossSite = ($originHost !== '' && $serverHost !== '' && $originHost !== $serverHost);
+
     $cookieOptions = [
         'expires'  => time() + $ttlSeconds,
         'path'     => '/',
         'secure'   => $isHttps,
         'httponly' => true,
-        'samesite' => $isHttps ? 'None' : 'Lax',
+        'samesite' => ($isHttps && $isCrossSite) ? 'None' : 'Lax',
     ];
     @setcookie($cookieName, $token, $cookieOptions);
 }
@@ -217,12 +242,17 @@ function clearSessionCookie(string $cookieName): void {
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
         || (intval($_SERVER['SERVER_PORT'] ?? 80) === 443);
 
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    $originHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+    $serverHost = strtolower(explode(':', (string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? '')))[0]);
+    $isCrossSite = ($originHost !== '' && $serverHost !== '' && $originHost !== $serverHost);
+
     @setcookie($cookieName, '', [
         'expires'  => time() - 3600,
         'path'     => '/',
         'secure'   => $isHttps,
         'httponly' => true,
-        'samesite' => $isHttps ? 'None' : 'Lax',
+        'samesite' => ($isHttps && $isCrossSite) ? 'None' : 'Lax',
     ]);
 }
 
@@ -233,7 +263,7 @@ function isValidCsrfContext(): bool {
     if (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])) {
         return true;
     }
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? ($_SERVER['HTTP_REFERER'] ?? '');
     $host = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? '');
     if ($origin !== '' && $host !== '') {
         $originHost = parse_url($origin, PHP_URL_HOST);
@@ -246,17 +276,30 @@ function isValidCsrfContext(): bool {
 }
 
 /**
- * Verify admin session via Bearer token or HttpOnly admin cookie
+ * Enforce expected HTTP request method(s)
  */
-function requireAdminAuth(PDO $pdo): array {
+function requireMethod(array $allowedMethods): void {
+    $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    $normalized = array_map('strtoupper', $allowedMethods);
+    if (!in_array($method, $normalized, true)) {
+        sendError('Method not allowed. Use: ' . implode(', ', $normalized), 405);
+    }
+}
+
+/**
+ * Attempt to resolve the currently authenticated admin without sending an error response.
+ */
+function getAuthenticatedAdmin(PDO $pdo): ?array {
     $bearer = getBearerToken();
     if ($bearer) {
         $payload = verifySignedToken($bearer);
         if ($payload && !empty($payload['isAdmin']) && !empty($payload['id'])) {
-            $stmt = $pdo->prepare('SELECT id, name, email, role FROM admins WHERE id = :id LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, name, email, role, title, permissions_json FROM admins WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $payload['id']]);
             $admin = $stmt->fetch();
             if ($admin) {
+                $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
+                unset($admin['permissions_json']);
                 return $admin;
             }
         }
@@ -266,16 +309,29 @@ function requireAdminAuth(PDO $pdo): array {
     if ($cookieToken && isValidCsrfContext()) {
         $payload = verifySignedToken($cookieToken);
         if ($payload && !empty($payload['isAdmin']) && !empty($payload['id'])) {
-            $stmt = $pdo->prepare('SELECT id, name, email, role FROM admins WHERE id = :id LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, name, email, role, title, permissions_json FROM admins WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $payload['id']]);
             $admin = $stmt->fetch();
             if ($admin) {
+                $admin['permissions'] = json_decode($admin['permissions_json'] ?? '[]', true);
+                unset($admin['permissions_json']);
                 return $admin;
             }
         }
     }
 
+    return null;
+}
+
+/**
+ * Verify admin session via Bearer token or HttpOnly admin cookie
+ */
+function requireAdminAuth(PDO $pdo): array {
+    $admin = getAuthenticatedAdmin($pdo);
+    if ($admin !== null) {
+        return $admin;
+    }
+
     sendError('Unauthorized: Administrator authentication required.', 401);
     return [];
 }
-

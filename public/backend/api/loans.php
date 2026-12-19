@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
+Database::ensureRuntimeSchema($pdo);
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'list');
 $input = getJsonInput();
 
@@ -85,17 +86,25 @@ switch ($action) {
             "[" . date('Y-m-d') . "] Application received via Client Portal. Preliminary risk scan initiated."
         ]);
 
+        $estimatedApprovalDate = $input['estimatedApprovalDate'] ?? null;
+        $estimatedDisbursementDate = $input['estimatedDisbursementDate'] ?? null;
+        $firstPaymentDate = $input['firstPaymentDate'] ?? null;
+        $maturityDate = $input['maturityDate'] ?? null;
+        $effectiveApr = isset($input['effectiveApr']) ? floatval($input['effectiveApr']) : null;
+
         $stmt = $pdo->prepare('
             INSERT INTO loan_applications (
                 id, application_number, user_id, applicant_name, applicant_email, applicant_phone,
                 instrument_id, instrument_title, requested_amount, term_months, purpose,
                 annual_income, credit_score, status, underwriter_notes_json, assigned_broker,
-                submitted_at, last_updated, tier_at_submission
+                submitted_at, last_updated, estimated_approval_date, estimated_disbursement_date,
+                first_payment_date, maturity_date, effective_apr, tier_at_submission
             ) VALUES (
                 :id, :num, :uid, :name, :email, :phone,
                 :inst_id, :inst_title, :amount, :term, :purpose,
                 :income, :score, "PENDING", :notes, "Marcus Vance",
-                :submitted, :updated, :tier
+                :submitted, :updated, :est_app, :est_disb,
+                :first_pay, :maturity, :eff_apr, :tier
             )
         ');
 
@@ -116,7 +125,12 @@ switch ($action) {
             ':notes'      => $initialNotes,
             ':submitted'  => $now,
             ':updated'    => $now,
-            ':tier'       => $tierAtSubmission
+            ':est_app'    => $estimatedApprovalDate,
+            ':est_disb'   => $estimatedDisbursementDate,
+            ':first_pay'  => $firstPaymentDate,
+            ':maturity'   => $maturityDate,
+            ':eff_apr'    => $effectiveApr,
+            ':tier'       => $tierAtSubmission,
         ]);
 
         if (!empty($applicantEmail)) {
@@ -142,44 +156,62 @@ switch ($action) {
         break;
 
     case 'update_status':
-        $appId = $input['applicationId'] ?? ($_POST['applicationId'] ?? null);
-        $newStatus = $input['status'] ?? ($_POST['status'] ?? null);
-        $note = $input['note'] ?? ($_POST['note'] ?? null);
-        $partnerBank = $input['partnerBank'] ?? ($_POST['partnerBank'] ?? null);
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
 
-        if (!$appId || !$newStatus) {
-            sendError('applicationId and status are required', 400);
+        $appId = trim((string)($input['applicationId'] ?? ($_POST['applicationId'] ?? '')));
+        $newStatus = strtoupper(trim((string)($input['status'] ?? ($_POST['status'] ?? ''))));
+        $note = trim((string)($input['note'] ?? ($_POST['note'] ?? '')));
+        $partnerBank = isset($input['partnerBank']) ? trim((string)$input['partnerBank']) : ($_POST['partnerBank'] ?? null);
+
+        $allowedLoanStatuses = ['PENDING', 'UNDER_REVIEW', 'PARTNER_SUBMITTED', 'APPROVED', 'DISBURSED', 'REJECTED'];
+        if ($appId === '' || !in_array($newStatus, $allowedLoanStatuses, true)) {
+            sendError('Valid applicationId and status are required.', 400);
         }
 
-        // Fetch current notes
-        $stmtFetch = $pdo->prepare('SELECT underwriter_notes_json FROM loan_applications WHERE id = :id');
-        $stmtFetch->execute([':id' => $appId]);
+        $stmtFetch = $pdo->prepare('SELECT underwriter_notes_json, partner_submission_date FROM loan_applications WHERE id = :id OR application_number = :num LIMIT 1');
+        $stmtFetch->execute([':id' => $appId, ':num' => $appId]);
         $row = $stmtFetch->fetch();
-        $notes = json_decode($row['underwriter_notes_json'] ?? '[]', true);
+        if (!$row) {
+            sendError('Loan application not found.', 404);
+        }
 
-        if ($note) {
+        $notes = json_decode($row['underwriter_notes_json'] ?? '[]', true);
+        if (!is_array($notes)) {
+            $notes = [];
+        }
+
+        if ($note !== '') {
             $notes[] = "[" . date('Y-m-d H:i') . "] " . $note;
         }
+
+        $partnerSubDate = ($newStatus === 'PARTNER_SUBMITTED' && empty($row['partner_submission_date']))
+            ? date('Y-m-d H:i')
+            : ($row['partner_submission_date'] ?? null);
+        $now = date('Y-m-d H:i:s');
 
         $stmtUpdate = $pdo->prepare('
             UPDATE loan_applications
             SET status = :status,
-                partner_bank = COALESCE(:partner, partner_bank),
+                partner_bank = COALESCE(NULLIF(:partner, ""), partner_bank),
+                partner_submission_date = :psub_date,
                 underwriter_notes_json = :notes,
                 last_updated = :updated
-            WHERE id = :id
+            WHERE id = :id OR application_number = :num
         ');
 
         $stmtUpdate->execute([
-            ':status'  => $newStatus,
-            ':partner' => $partnerBank,
-            ':notes'   => json_encode($notes),
-            ':updated' => date('Y-m-d H:i:s'),
-            ':id'      => $appId
+            ':status'    => $newStatus,
+            ':partner'   => $partnerBank ?? '',
+            ':psub_date' => $partnerSubDate,
+            ':notes'     => json_encode($notes, JSON_UNESCAPED_UNICODE),
+            ':updated'   => $now,
+            ':id'        => $appId,
+            ':num'       => $appId,
         ]);
 
-        $stmtLoanInfo = $pdo->prepare('SELECT application_number, applicant_name, applicant_email, partner_bank FROM loan_applications WHERE id = :id LIMIT 1');
-        $stmtLoanInfo->execute([':id' => $appId]);
+        $stmtLoanInfo = $pdo->prepare('SELECT id, application_number, applicant_name, applicant_email, partner_bank FROM loan_applications WHERE id = :id OR application_number = :num LIMIT 1');
+        $stmtLoanInfo->execute([':id' => $appId, ':num' => $appId]);
         $loanInfo = $stmtLoanInfo->fetch();
         if ($loanInfo && !empty($loanInfo['applicant_email'])) {
             EmailNotifier::dispatchEvent(
@@ -191,13 +223,21 @@ switch ($action) {
                     'applicationNumber' => $loanInfo['application_number'],
                     'status'            => $newStatus,
                     'partnerBank'       => $partnerBank ?: ($loanInfo['partner_bank'] ?: 'Syndicate Lending Desk'),
-                    'note'              => $note ?: 'Your application has progressed to the next underwriting stage.',
+                    'note'              => $note !== '' ? $note : 'Your application has progressed to the next underwriting stage.',
                 ],
-                $appId
+                $loanInfo['id']
             );
         }
 
-        sendJson(['message' => "Application status updated to $newStatus"]);
+        sendJson([
+            'syncedToDb'    => true,
+            'applicationId' => $loanInfo['id'] ?? $appId,
+            'status'        => $newStatus,
+            'partnerBank'   => $partnerBank ?: ($loanInfo['partner_bank'] ?? null),
+            'lastUpdated'   => $now,
+            'updatedBy'     => $admin['email'] ?? $admin['name'] ?? 'admin',
+            'message'       => "Application status updated to {$newStatus} and saved to cPanel MySQL.",
+        ]);
         break;
 
     default:

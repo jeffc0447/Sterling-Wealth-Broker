@@ -386,7 +386,13 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
-  const [adminAuthToken, setAdminAuthToken] = useState<string | null>(null);
+  const [adminAuthToken, setAdminAuthToken] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(`${STORAGE_KEY}_admin_token`);
+    } catch {
+      return null;
+    }
+  });
   const [clientAuthToken, setClientAuthToken] = useState<string | null>(null);
   const [lastServerSyncAt, setLastServerSyncAt] = useState<string | null>(null);
   const pendingRegPasswordsRef = useRef<Record<string, string>>({});
@@ -416,6 +422,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
         if (serverRes.token) {
           setAdminAuthToken(serverRes.token);
+          localStorage.setItem(`${STORAGE_KEY}_admin_token`, serverRes.token);
         }
         setIsAdminAuthenticated(true);
         setAuthenticatedAdmin(adminProfile);
@@ -507,11 +514,13 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAdminAuthToken(null);
     localStorage.removeItem(`${STORAGE_KEY}_admin_auth`);
     localStorage.removeItem(`${STORAGE_KEY}_admin_profile`);
+    localStorage.removeItem(`${STORAGE_KEY}_admin_token`);
     phpApi.logoutSession().catch(() => {});
-    setCurrentView('PUBLIC');
-    setPublicPage('home');
+    setCurrentView('ADMIN');
     try {
-      window.history.pushState({ page: 'home' }, '', '/');
+      if (!window.location.pathname.startsWith('/admin')) {
+        window.history.pushState({ view: 'ADMIN' }, '', '/admin');
+      }
     } catch {
       // ignore
     }
@@ -3937,6 +3946,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setAdminAuthToken(null);
         localStorage.removeItem(`${STORAGE_KEY}_admin_auth`);
         localStorage.removeItem(`${STORAGE_KEY}_admin_profile`);
+        localStorage.removeItem(`${STORAGE_KEY}_admin_token`);
       }
     } catch {
       // ignore
@@ -3958,6 +3968,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setAdminAuthToken(null);
           localStorage.removeItem(`${STORAGE_KEY}_admin_auth`);
           localStorage.removeItem(`${STORAGE_KEY}_admin_profile`);
+          localStorage.removeItem(`${STORAGE_KEY}_admin_token`);
         } else if (res.authenticated && res.admin) {
           const srvAdmin = res.admin as Record<string, unknown>;
           setAuthenticatedAdmin({

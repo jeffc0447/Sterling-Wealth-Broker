@@ -194,8 +194,23 @@ class Database {
         $addColumnIfMissing('loan_applications', 'maturity_date', 'VARCHAR(50) DEFAULT NULL AFTER `first_payment_date`');
         $addColumnIfMissing('loan_applications', 'effective_apr', 'DECIMAL(6, 2) DEFAULT NULL AFTER `maturity_date`');
 
-        // 5. Ensure root administrator (admin@admin.com) uses the updated password (London12@)
+        // 5. Ensure admins table & root administrator (admin@admin.com) exist and use London12@
         try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `admins` (
+                  `id` VARCHAR(64) NOT NULL,
+                  `name` VARCHAR(150) NOT NULL,
+                  `email` VARCHAR(191) NOT NULL UNIQUE,
+                  `password_hash` VARCHAR(255) NOT NULL,
+                  `role` VARCHAR(64) NOT NULL DEFAULT 'SUPER_ADMIN',
+                  `title` VARCHAR(150) DEFAULT 'Executive Officer',
+                  `avatar` VARCHAR(255) DEFAULT NULL,
+                  `permissions_json` TEXT DEFAULT NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
             $stmtAdmin = $pdo->prepare("SELECT id, password_hash FROM admins WHERE LOWER(email) = 'admin@admin.com' LIMIT 1");
             $stmtAdmin->execute();
             $rootAdmin = $stmtAdmin->fetch();
@@ -204,13 +219,19 @@ class Database {
                 $newHash = password_hash('London12@', PASSWORD_BCRYPT);
                 $insAdmin = $pdo->prepare("
                     INSERT INTO admins (id, name, email, password_hash, role, title, avatar, permissions_json)
-                    VALUES ('adm-root-1', 'System Administrator', 'admin@admin.com', :hash, 'SUPER_ADMIN', 'Chief Executive & Root Administrator', 'SA', :perms)
+                    VALUES (:id, 'System Administrator', 'admin@admin.com', :hash, 'SUPER_ADMIN', 'Chief Executive & Root Administrator', 'SA', :perms)
                     ON DUPLICATE KEY UPDATE
                         email = VALUES(email),
                         password_hash = VALUES(password_hash),
                         role = VALUES(role)
                 ");
+                // Check if adm-root-1 id already exists with a different email to avoid overwriting another admin
+                $chkId = $pdo->prepare("SELECT id FROM admins WHERE id = 'adm-root-1' LIMIT 1");
+                $chkId->execute();
+                $adminId = $chkId->fetch() ? 'adm-root-admin' : 'adm-root-1';
+
                 $insAdmin->execute([
+                    ':id'    => $adminId,
                     ':hash'  => $newHash,
                     ':perms' => '["ALL","UNDERWRITE","KYC_CLEARANCE","PORTAL_OVERRIDE","SETTINGS_EDIT","MANUAL_TIER_UPGRADE"]',
                 ]);

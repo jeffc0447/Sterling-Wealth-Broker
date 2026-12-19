@@ -9,6 +9,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/mailer.php';
 
 $pdo = Database::getConnection();
+Database::ensureRuntimeSchema($pdo);
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'process');
 $input = getJsonInput();
 
@@ -103,48 +104,48 @@ switch ($action) {
             INSERT INTO membership_subscribers (
                 id, user_id, name, email, request_id, membership_tier_id,
                 membership_tier_name, requested_tier_id, requested_tier_name,
-                payment_status, approval_status, proof_status, date_joined,
+                payment_status, approval_status, proof_status, proof_attachment_name, date_joined,
                 amount_paid, currency, payment_method, transaction_id,
-                billing_address_json, card_last4, assigned_care_agent, assigned_care_email
+                billing_address_json, card_last4, assigned_care_agent, assigned_care_email, wire_proof_json
             ) VALUES (
                 :id, :uid, :name, :email, :req_id, :current_tier,
                 :current_tname, :req_tier, :req_tname,
-                "PENDING", "AWAITING_PAYMENT_VERIFICATION", :proof_status, :joined,
+                "PENDING", "AWAITING_PAYMENT_VERIFICATION", :proof_status, :proof_file, :joined,
                 :amt, "USD", :method, :tx_id,
-                :billing, :card, "Jeffery Dean", "jeffery@accountant.com"
+                :billing, :card, "Jeffery Dean", "jeffery@accountant.com", :wire_json
             )
         ');
 
-        // Look up user email & current active tier (nullable if unassigned)
         $stmtUser = $pdo->prepare('SELECT email, membership_tier_id FROM users WHERE id = :uid LIMIT 1');
         $stmtUser->execute([':uid' => $userId]);
         $userRow = $stmtUser->fetch();
         $userEmail = $userRow['email'] ?? 'client@sterlingwealthbroker.com';
         $currentTierId = !empty($userRow['membership_tier_id']) ? $userRow['membership_tier_id'] : null;
 
-        // If user had no active tier yet, mark status as PENDING_REVIEW while awaiting Customer Care approval
         if ($currentTierId === null) {
             $stmtMarkPending = $pdo->prepare('UPDATE users SET membership_status = "PENDING_REVIEW" WHERE id = :uid AND membership_tier_id IS NULL');
             $stmtMarkPending->execute([':uid' => $userId]);
         }
 
         $stmtSub->execute([
-            ':id'           => $subId,
-            ':uid'          => $userId,
-            ':name'         => $userName,
-            ':email'        => $userEmail,
-            ':req_id'       => $reqId,
-            ':current_tier' => $currentTierId,
-            ':current_tname'=> $currentTierId ? ucfirst($currentTierId) : 'No Active Tier',
-            ':req_tier'     => $tierId,
-            ':req_tname'    => $tierName,
-            ':proof_status' => $wireProof ? 'RECEIPT_ATTACHED' : 'AWAITING_PROOF',
-            ':joined'       => date('Y-m-d'),
-            ':amt'          => $amount,
-            ':method'       => $paymentMethod,
-            ':tx_id'        => $txId,
-            ':billing'      => json_encode($billingAddress),
-            ':card'         => $cardLast4
+            ':id'            => $subId,
+            ':uid'           => $userId,
+            ':name'          => $userName,
+            ':email'         => $userEmail,
+            ':req_id'        => $reqId,
+            ':current_tier'  => $currentTierId,
+            ':current_tname' => $currentTierId ? ucfirst($currentTierId) : 'No Active Tier',
+            ':req_tier'      => $tierId,
+            ':req_tname'     => $tierName,
+            ':proof_status'  => $wireProof ? 'RECEIPT_ATTACHED' : 'AWAITING_PROOF',
+            ':proof_file'    => is_array($wireProof) ? ($wireProof['receiptFileName'] ?? null) : null,
+            ':joined'        => date('Y-m-d'),
+            ':amt'           => $amount,
+            ':method'        => $paymentMethod,
+            ':tx_id'         => $txId,
+            ':billing'       => json_encode($billingAddress),
+            ':card'          => $cardLast4,
+            ':wire_json'     => $wireProof ? json_encode($wireProof, JSON_UNESCAPED_UNICODE) : null,
         ]);
 
         // Automated Payment Pending Email to Client & Customer Care Agent
@@ -185,6 +186,56 @@ switch ($action) {
         }
         $transactions = $stmt->fetchAll();
         sendJson(['transactions' => $transactions]);
+        break;
+
+    case 'refund_transaction':
+        requireMethod(['POST', 'PUT']);
+        $admin = requireAdminAuth($pdo);
+
+        $transactionId = trim((string)($input['transactionId'] ?? ($_POST['transactionId'] ?? '')));
+        if ($transactionId === '') {
+            sendError('transactionId is required.', 400);
+        }
+
+        $stmt = $pdo->prepare('UPDATE transactions SET status = "REFUNDED" WHERE id = :id OR invoice_number = :inv');
+        $stmt->execute([':id' => $transactionId, ':inv' => $transactionId]);
+
+        if ($stmt->rowCount() === 0) {
+            $stmtCheck = $pdo->prepare('SELECT id FROM transactions WHERE id = :id OR invoice_number = :inv LIMIT 1');
+            $stmtCheck->execute([':id' => $transactionId, ':inv' => $transactionId]);
+            if (!$stmtCheck->fetch()) {
+                sendError('Transaction not found.', 404);
+            }
+        }
+
+        sendJson([
+            'syncedToDb'    => true,
+            'transactionId' => $transactionId,
+            'status'        => 'REFUNDED',
+            'updatedBy'     => $admin['email'] ?? $admin['name'] ?? 'admin',
+            'message'       => 'Transaction marked REFUNDED in cPanel MySQL.',
+        ]);
+        break;
+
+    case 'delete_transaction':
+        requireMethod(['POST', 'DELETE']);
+        $admin = requireAdminAuth($pdo);
+
+        $transactionId = trim((string)($input['transactionId'] ?? ($_GET['transactionId'] ?? ($_POST['transactionId'] ?? ''))));
+        if ($transactionId === '') {
+            sendError('transactionId is required.', 400);
+        }
+
+        $stmt = $pdo->prepare('DELETE FROM transactions WHERE id = :id OR invoice_number = :inv');
+        $stmt->execute([':id' => $transactionId, ':inv' => $transactionId]);
+
+        sendJson([
+            'syncedToDb'    => true,
+            'transactionId' => $transactionId,
+            'deletedRows'   => $stmt->rowCount(),
+            'deletedBy'     => $admin['email'] ?? $admin['name'] ?? 'admin',
+            'message'       => 'Transaction permanently deleted from cPanel MySQL.',
+        ]);
         break;
 
     default:

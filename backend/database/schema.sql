@@ -375,7 +375,7 @@ INSERT INTO `admins` (
   'adm-root-1',
   'System Administrator',
   'admin@admin.com',
-  '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi',
+  '$2y$12$aH6oeObk7r5tOvcx/MMT/OVDifeZ7SmARushwwrqRlYacWCS/LpGy',
   'SUPER_ADMIN',
   'Chief Executive & Root Administrator',
   'SA',

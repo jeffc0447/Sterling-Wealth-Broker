@@ -6,6 +6,10 @@
     RewriteEngine On
     RewriteBase /
 
+    # Preserve Authorization Bearer header for PHP under Apache CGI / FastCGI / PHP-FPM
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
     # Security: Block direct web access to .env files, database credentials, and git metadata
     RewriteRule ^(\.env(\..*)?|config/db\.php|config/env\.php|\.git) - [F,L,NC]
 </IfModule>

@@ -153,6 +153,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->exec($stmtSql);
             }
 
+            // Ensure root administrator (admin@admin.com) exists and uses London12@
+            $rootHash = password_hash('London12@', PASSWORD_BCRYPT);
+            $stmtRootAdmin = $pdo->prepare("
+                INSERT INTO admins (id, name, email, password_hash, role, title, avatar, permissions_json)
+                VALUES ('adm-root-1', 'System Administrator', 'admin@admin.com', :hash, 'SUPER_ADMIN', 'Chief Executive & Root Administrator', 'SA', :perms)
+                ON DUPLICATE KEY UPDATE
+                    email = VALUES(email),
+                    password_hash = VALUES(password_hash),
+                    role = VALUES(role)
+            ");
+            $stmtRootAdmin->execute([
+                ':hash'  => $rootHash,
+                ':perms' => '["ALL","UNDERWRITE","KYC_CLEARANCE","PORTAL_OVERRIDE","SETTINGS_EDIT","MANUAL_TIER_UPGRADE"]',
+            ]);
+
             // 3. Ensure uploads directory exists
             if (!is_dir($uploadsDir)) {
                 @mkdir($uploadsDir, 0755, true);
@@ -187,37 +202,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $envWritten = (@file_put_contents($envFile, $envContent) !== false);
 
-            // 5. Refresh db.php fallback constants if .env could not be written
-            if (!$envWritten) {
-                $fallbackDb = "<?php\n"
-                    . "require_once __DIR__ . '/env.php';\n"
-                    . "defined('APP_DEBUG') || define('APP_DEBUG', envBool('APP_DEBUG', false));\n"
-                    . "defined('DB_HOST') || define('DB_HOST', (string)envValue('DB_HOST', " . var_export($dbHost, true) . "));\n"
-                    . "defined('DB_PORT') || define('DB_PORT', (string)envValue('DB_PORT', " . var_export($dbPort, true) . "));\n"
-                    . "defined('DB_NAME') || define('DB_NAME', (string)envValue('DB_NAME', " . var_export($dbName, true) . "));\n"
-                    . "defined('DB_USER') || define('DB_USER', (string)envValue('DB_USER', " . var_export($dbUser, true) . "));\n"
-                    . "defined('DB_PASS') || define('DB_PASS', (string)envValue('DB_PASS', " . var_export($dbPass, true) . "));\n"
-                    . "defined('DB_CHARSET') || define('DB_CHARSET', 'utf8mb4');\n"
-                    . "defined('DB_SOCKET') || define('DB_SOCKET', (string)envValue('DB_SOCKET', ''));\n\n"
-                    . "class Database {\n"
-                    . "    private static ?PDO \$instance = null;\n"
-                    . "    public static function buildDsn(): string {\n"
-                    . "        if (DB_SOCKET !== '') { return sprintf('mysql:unix_socket=%s;dbname=%s;charset=%s', DB_SOCKET, DB_NAME, DB_CHARSET); }\n"
-                    . "        return sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', DB_HOST, DB_PORT, DB_NAME, DB_CHARSET);\n"
-                    . "    }\n"
-                    . "    public static function getConnection(): PDO {\n"
-                    . "        if (self::\$instance === null) {\n"
-                    . "            \$options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false, PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci'];\n"
-                    . "            self::\$instance = new PDO(self::buildDsn(), DB_USER, DB_PASS, \$options);\n"
-                    . "        }\n"
-                    . "        return self::\$instance;\n"
-                    . "    }\n"
-                    . "    public static function testConnection(): array {\n"
-                    . "        \$pdo = new PDO(self::buildDsn(), DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);\n"
-                    . "        return ['pdo' => \$pdo, 'server_version' => \$pdo->getAttribute(PDO::ATTR_SERVER_VERSION)];\n"
-                    . "    }\n"
-                    . "}\n";
-                @file_put_contents($configFile, $fallbackDb);
+            // 5. Patch db.php fallback constants in-place if .env could not be written (preserving ensureRuntimeSchema)
+            if (!$envWritten && is_file($configFile) && is_writable($configFile)) {
+                $existingDbPhp = (string)@file_get_contents($configFile);
+                if ($existingDbPhp !== '') {
+                    $patchedDbPhp = preg_replace(
+                        [
+                            "/define\('DB_HOST',\s*\(string\)envValue\('DB_HOST',\s*[^)]*\)\)/",
+                            "/define\('DB_PORT',\s*\(string\)envValue\('DB_PORT',\s*[^)]*\)\)/",
+                            "/define\('DB_NAME',\s*\(string\)envValue\('DB_NAME',\s*[^)]*\)\)/",
+                            "/define\('DB_USER',\s*\(string\)envValue\('DB_USER',\s*[^)]*\)\)/",
+                            "/define\('DB_PASS',\s*\(string\)envValue\('DB_PASS',\s*[^)]*\)\)/",
+                        ],
+                        [
+                            "define('DB_HOST', (string)envValue('DB_HOST', " . var_export($dbHost, true) . "))",
+                            "define('DB_PORT', (string)envValue('DB_PORT', " . var_export($dbPort, true) . "))",
+                            "define('DB_NAME', (string)envValue('DB_NAME', " . var_export($dbName, true) . "))",
+                            "define('DB_USER', (string)envValue('DB_USER', " . var_export($dbUser, true) . "))",
+                            "define('DB_PASS', (string)envValue('DB_PASS', " . var_export($dbPass, true) . "))",
+                        ],
+                        $existingDbPhp
+                    );
+                    if (is_string($patchedDbPhp)) {
+                        @file_put_contents($configFile, $patchedDbPhp);
+                    }
+                }
             }
 
             // 6. Query created tables
@@ -406,8 +415,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <div style="background: #020617; padding: 14px; border-radius: 8px; border: 1px solid #1e293b; font-size: 12px; color: #94a3b8; margin: 16px 0;">
         <strong style="color: #ffffff;">Default Administrator Access (<code>/admin</code>):</strong><br>
-        Email: <code style="color: #fbbf24;">eleanor.sterling@sterlingwealthbroker.com</code><br>
-        Password: <code style="color: #fbbf24;">Password123!</code>
+        Username / Email: <code style="color: #fbbf24;">admin@admin.com</code><br>
+        Password: <code style="color: #fbbf24;">London12@</code>
       </div>
 
       <a href="../" class="btn-portal">Launch Sterling Wealth Platform &rarr;</a>
