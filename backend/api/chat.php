@@ -103,7 +103,32 @@ switch ($action) {
 
         if ($questionCount >= 4) {
             // After 3-5 questions: Handoff to Customer Care Agent
-            $robotText = "Thank you for these inquiries. As you have reached our automated concierge threshold, our system has flagged your file for high-touch service. Please contact our dedicated Customer Care Specialist directly for further bespoke inquiries:\n\n👤 Specialist: Jeffery Dean (Senior Customer Care Specialist)\n📧 Emails: jeffery@accountant.com and jeffery@sterlingwealthbroker.com\n📞 Phone: +1 (800) 842-9912\n\nHe has received your session transcript and is on standby.";
+            $activeDomain = 'sterlingwealthbroker.com';
+            $careName = 'Jeffery Dean';
+            $careEmail = 'jeffery@accountant.com';
+            $careSecondary = '';
+            $carePhone = '+1 (800) 842-9912';
+            try {
+                $stmtS = $pdo->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('site_branding', 'support_config')");
+                foreach ($stmtS->fetchAll() as $sRow) {
+                    $decoded = json_decode((string)$sRow['setting_value'], true);
+                    if (!is_array($decoded)) continue;
+                    if ($sRow['setting_key'] === 'site_branding' && !empty($decoded['domainName'])) {
+                        $activeDomain = trim((string)$decoded['domainName']);
+                    }
+                    if ($sRow['setting_key'] === 'support_config') {
+                        $sc = (isset($decoded['supportConfig']) && is_array($decoded['supportConfig'])) ? $decoded['supportConfig'] : $decoded;
+                        if (!empty($sc['agentName'])) $careName = trim((string)$sc['agentName']);
+                        if (!empty($sc['agentEmail'])) $careEmail = trim((string)$sc['agentEmail']);
+                        if (!empty($sc['agentSecondaryEmail'])) $careSecondary = trim((string)$sc['agentSecondaryEmail']);
+                        if (!empty($sc['agentPhone'])) $carePhone = trim((string)$sc['agentPhone']);
+                    }
+                }
+            } catch (Throwable $ignore) {}
+            if ($careSecondary === '') {
+                $careSecondary = 'jeffery@' . $activeDomain;
+            }
+            $robotText = "Thank you for these inquiries. As you have reached our automated concierge threshold, our system has flagged your file for high-touch service. Please contact our dedicated Customer Care Specialist directly for further bespoke inquiries:\n\n👤 Specialist: {$careName} (Senior Customer Care Specialist)\n📧 Emails: {$careEmail} and {$careSecondary}\n📞 Phone: {$carePhone}\n\nHe has received your session transcript and is on standby.";
         } else {
             // Context-sensitive automated replies
             $lower = strtolower($userText);

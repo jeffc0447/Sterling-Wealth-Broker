@@ -451,6 +451,7 @@ export interface RegistrationApplication {
 export interface SiteBranding {
   siteName: string;
   siteTagline: string;
+  domainName?: string;
   logoUrl: string | null;
   logoFileName?: string;
   updatedAt?: string;

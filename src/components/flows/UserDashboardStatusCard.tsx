@@ -42,6 +42,7 @@ export const UserDashboardStatusCard: React.FC = () => {
     requestMembershipTierSelection,
     setSelectedCheckoutTier,
     updateUserMembershipDate,
+    siteBranding,
   } = useBroker();
 
   const [isResubmitModalOpen, setIsResubmitModalOpen] = useState(false);
@@ -191,7 +192,7 @@ export const UserDashboardStatusCard: React.FC = () => {
 
   const careAgent = supportConfig.agentName || 'Jeffery Dean';
   const careEmail = supportConfig.agentEmail || 'jeffery@accountant.com';
-  const careSecondaryEmail = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+  const careSecondaryEmail = supportConfig.agentSecondaryEmail || `jeffery@${(siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase()}`;
   const mailtoSubject = encodeURIComponent(
     `[Inquiry] Membership Upgrade Verification - ${currentUser.name}`
   );

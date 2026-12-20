@@ -22,14 +22,14 @@ interface EncryptedChatProps {
 }
 
 export const EncryptedChat: React.FC<EncryptedChatProps> = ({ embedded = false }) => {
-  const { messages, sendMessage, currentUser, chatQuestionCount, resetChatQuestions, supportConfig } = useBroker();
+  const { messages, sendMessage, currentUser, chatQuestionCount, resetChatQuestions, supportConfig, siteBranding } = useBroker();
   const [inputText, setInputText] = useState('');
   const [copiedEmail, setCopiedEmail] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const agentName = supportConfig?.agentName || 'Jeffery Dean';
   const agentEmail = supportConfig?.agentEmail || 'jeffery@accountant.com';
-  const agentSecondaryEmail = supportConfig?.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+  const agentSecondaryEmail = supportConfig?.agentSecondaryEmail || `jeffery@${(siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase()}`;
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

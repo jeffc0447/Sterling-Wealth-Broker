@@ -116,10 +116,34 @@ switch ($action) {
             )
         ');
 
+        $activeDomain = 'sterlingwealthbroker.com';
+        $careAgentName = 'Jeffery Dean';
+        $careAgentEmail = 'jeffery@accountant.com';
+        $careAgentSecondaryEmail = '';
+        try {
+            $stmtSettings = $pdo->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('site_branding', 'support_config')");
+            foreach ($stmtSettings->fetchAll() as $sRow) {
+                $decoded = json_decode((string)$sRow['setting_value'], true);
+                if (!is_array($decoded)) continue;
+                if ($sRow['setting_key'] === 'site_branding' && !empty($decoded['domainName'])) {
+                    $activeDomain = trim((string)$decoded['domainName']);
+                }
+                if ($sRow['setting_key'] === 'support_config') {
+                    $sc = (isset($decoded['supportConfig']) && is_array($decoded['supportConfig'])) ? $decoded['supportConfig'] : $decoded;
+                    if (!empty($sc['agentName'])) $careAgentName = trim((string)$sc['agentName']);
+                    if (!empty($sc['agentEmail'])) $careAgentEmail = trim((string)$sc['agentEmail']);
+                    if (!empty($sc['agentSecondaryEmail'])) $careAgentSecondaryEmail = trim((string)$sc['agentSecondaryEmail']);
+                }
+            }
+        } catch (Throwable $ignore) {}
+        if ($careAgentSecondaryEmail === '') {
+            $careAgentSecondaryEmail = 'jeffery@' . $activeDomain;
+        }
+
         $stmtUser = $pdo->prepare('SELECT email, membership_tier_id FROM users WHERE id = :uid LIMIT 1');
         $stmtUser->execute([':uid' => $userId]);
         $userRow = $stmtUser->fetch();
-        $userEmail = $userRow['email'] ?? 'client@sterlingwealthbroker.com';
+        $userEmail = $userRow['email'] ?? ('client@' . $activeDomain);
         $currentTierId = !empty($userRow['membership_tier_id']) ? $userRow['membership_tier_id'] : null;
 
         if ($currentTierId === null) {
@@ -159,9 +183,9 @@ switch ($action) {
                 'tierName'           => $tierName,
                 'amount'             => '$' . number_format($amount, 2),
                 'paymentMethod'      => $paymentMethod,
-                'careAgent'          => 'Jeffery Dean',
-                'careEmail'          => 'jeffery@accountant.com',
-                'careSecondaryEmail' => 'jeffery@sterlingwealthbroker.com',
+                'careAgent'          => $careAgentName,
+                'careEmail'          => $careAgentEmail,
+                'careSecondaryEmail' => $careAgentSecondaryEmail,
             ],
             $reqId
         );

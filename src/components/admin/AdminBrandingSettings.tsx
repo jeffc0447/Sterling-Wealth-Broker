@@ -11,7 +11,13 @@ import {
   AlertCircle,
   Eye,
   Loader2,
+  Globe2,
 } from 'lucide-react';
+import {
+  DEFAULT_SITE_DOMAIN,
+  normalizeDomain,
+  isValidDomain,
+} from '../../utils/domainHelper';
 
 export const AdminBrandingSettings: React.FC = () => {
   const {
@@ -25,6 +31,7 @@ export const AdminBrandingSettings: React.FC = () => {
 
   const [siteName, setSiteName] = useState(siteBranding.siteName);
   const [siteTagline, setSiteTagline] = useState(siteBranding.siteTagline);
+  const [domainName, setDomainName] = useState(normalizeDomain(siteBranding.domainName));
   const [logoUrl, setLogoUrl] = useState<string | null>(siteBranding.logoUrl);
   const [logoFileName, setLogoFileName] = useState<string | undefined>(siteBranding.logoFileName);
   const [isDirty, setIsDirty] = useState(false);
@@ -38,6 +45,7 @@ export const AdminBrandingSettings: React.FC = () => {
     if (!isDirty && !isSaving) {
       setSiteName(siteBranding.siteName);
       setSiteTagline(siteBranding.siteTagline);
+      setDomainName(normalizeDomain(siteBranding.domainName));
       setLogoUrl(siteBranding.logoUrl);
       setLogoFileName(siteBranding.logoFileName);
     }
@@ -114,10 +122,20 @@ export const AdminBrandingSettings: React.FC = () => {
       return;
     }
 
+    const rawDomain = domainName.trim();
+    if (!rawDomain || !isValidDomain(rawDomain)) {
+      setErrorMsg('Please enter a valid domain name (for example: mycompany.com).');
+      return;
+    }
+
+    const cleanDomain = normalizeDomain(rawDomain);
+    setDomainName(cleanDomain);
+
     setIsSaving(true);
     const res = await updateSiteBranding({
       siteName: siteName.trim(),
       siteTagline: siteTagline.trim() || 'Institutional Financial Brokerage',
+      domainName: cleanDomain,
       logoUrl,
       logoFileName,
     });
@@ -127,10 +145,10 @@ export const AdminBrandingSettings: React.FC = () => {
       setIsDirty(false);
       setSavedNotice(
         res.syncedToDb
-          ? 'Website logo and brand name saved to cPanel MySQL and synced across all devices.'
+          ? `Saved brand settings and active domain "${cleanDomain}" to cPanel MySQL. All company emails, desks, and notices have been updated.`
           : res.message
       );
-      setTimeout(() => setSavedNotice(null), 4000);
+      setTimeout(() => setSavedNotice(null), 5000);
     } else {
       setErrorMsg(res.message || 'Failed to save branding settings to cPanel database.');
     }
@@ -147,6 +165,7 @@ export const AdminBrandingSettings: React.FC = () => {
       setIsDirty(false);
       setSiteName('Sterling Wealth Broker');
       setSiteTagline('Institutional Financial Brokerage');
+      setDomainName(DEFAULT_SITE_DOMAIN);
       setLogoUrl(null);
       setLogoFileName(undefined);
       if (fileInputRef.current) {
@@ -154,7 +173,7 @@ export const AdminBrandingSettings: React.FC = () => {
       }
       setSavedNotice(
         res.syncedToDb
-          ? 'Brand settings reset to default in cPanel MySQL database.'
+          ? 'Brand settings and domain reset to default in cPanel MySQL database.'
           : res.message
       );
       setTimeout(() => setSavedNotice(null), 4000);
@@ -174,10 +193,10 @@ export const AdminBrandingSettings: React.FC = () => {
             Brand Identity Manager
           </span>
           <h2 className="font-display text-2xl font-bold text-white mt-2">
-            Website Logo &amp; Brand Name Settings
+            Website Logo, Brand Name &amp; Domain Settings
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Upload a new website logo, delete the previous uploaded logo, and update the website brand name shown in the header, footer, and login pages.
+            Upload a new website logo, update the brand name, and replace the website domain name (default: <span className="font-mono text-slate-200">{DEFAULT_SITE_DOMAIN}</span>) across all company emails, desks, and client notices.
           </p>
         </div>
 
@@ -338,9 +357,9 @@ export const AdminBrandingSettings: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 flex flex-col justify-between">
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-bold text-white">Website Name &amp; Tagline</h3>
+              <h3 className="text-sm font-bold text-white">Website Name, Tagline &amp; Domain</h3>
               <p className="text-xs text-slate-400 mt-1">
-                Customize the website logo name displayed across the navigation header, footer, browser tab title, and login screen.
+                Customize the website logo name and active domain displayed across the navigation header, footer, browser tab, contact desks, payment notices, and automated emails.
               </p>
             </div>
 
@@ -384,6 +403,39 @@ export const AdminBrandingSettings: React.FC = () => {
                 className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-4 py-3 text-sm text-white focus:outline-none transition"
               />
             </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <label
+                  htmlFor="branding-domain-name"
+                  className="text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+                >
+                  <Globe2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Website Domain Name</span>
+                </label>
+                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-lg truncate">
+                  @{normalizeDomain(domainName)}
+                </span>
+              </div>
+              <input
+                id="branding-domain-name"
+                type="text"
+                required
+                value={domainName}
+                onChange={(e) => {
+                  setIsDirty(true);
+                  setDomainName(e.target.value);
+                }}
+                placeholder="e.g. mycompany.com"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-4 py-3 text-sm text-white font-mono focus:outline-none transition"
+              />
+              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                Enter your domain without <span className="font-mono text-slate-300">https://</span> or <span className="font-mono text-slate-300">www.</span>. Saving replaces <span className="font-mono text-slate-300">{normalizeDomain(siteBranding.domainName)}</span> across support, regional desks, direct intake channels, payment screens, chat handoff, FAQ, and automated emails.
+              </p>
+            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-800 space-y-3">
@@ -401,7 +453,7 @@ export const AdminBrandingSettings: React.FC = () => {
                 className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition shadow-lg shadow-emerald-500/20"
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                <span>{isSaving ? 'Saving to Database...' : 'Save Logo & Brand Name'}</span>
+                <span>{isSaving ? 'Saving to Database...' : 'Save Logo, Brand & Domain'}</span>
               </button>
 
               <button

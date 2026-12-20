@@ -37,6 +37,7 @@ export const AdminTierApprovalPanel: React.FC = () => {
     setCurrentView,
     triggerToast,
     deletePendingUpgrade,
+    siteBranding,
   } = useBroker();
 
   // Search & Filter state
@@ -939,7 +940,7 @@ export const AdminTierApprovalPanel: React.FC = () => {
                       <span className="text-amber-400 font-mono">
                         {(() => {
                           const notified = inspectingSubscriber.wireProof.agentNotifiedEmail || '';
-                          const secondary = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+                          const secondary = supportConfig.agentSecondaryEmail || `jeffery@${(siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase()}`;
                           if (notified.toLowerCase().includes(secondary.toLowerCase())) {
                             return notified;
                           }

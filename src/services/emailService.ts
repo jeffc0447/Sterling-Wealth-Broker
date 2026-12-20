@@ -110,7 +110,8 @@ export const buildEmailTemplate = (
       const method = escapeHtml(vars.paymentMethod || 'BANK_WIRE');
       const careAgent = escapeHtml(vars.careAgent || 'Jeffery Dean');
       const careEmail = escapeHtml(vars.careEmail || 'jeffery@accountant.com');
-      const careSecondaryEmail = escapeHtml(vars.careSecondaryEmail || 'jeffery@sterlingwealthbroker.com');
+      const fallbackDomain = (vars.siteDomain || 'sterlingwealthbroker.com').trim().toLowerCase();
+      const careSecondaryEmail = escapeHtml(vars.careSecondaryEmail || `jeffery@${fallbackDomain}`);
       subject = `Payment Receipt Logged [${vars.requestId || 'PENDING'}] — ${vars.tierName || 'Tier'}`;
       heading = 'Membership Settlement Pending Verification';
       badge = 'ESCROW VERIFICATION';
@@ -125,7 +126,7 @@ export const buildEmailTemplate = (
           <strong>Assigned Customer Care Specialist:</strong> ${careAgent} (${careEmail} / ${careSecondaryEmail})
         </div>
       `;
-      bodyText = `Payment receipt logged (${vars.requestId || ''}) for ${vars.tierName || ''} (${vars.amount || ''}). Specialist: ${vars.careAgent || 'Jeffery Dean'} (${vars.careEmail || 'jeffery@accountant.com'} / ${vars.careSecondaryEmail || 'jeffery@sterlingwealthbroker.com'}).`;
+      bodyText = `Payment receipt logged (${vars.requestId || ''}) for ${vars.tierName || ''} (${vars.amount || ''}). Specialist: ${vars.careAgent || 'Jeffery Dean'} (${vars.careEmail || 'jeffery@accountant.com'} / ${vars.careSecondaryEmail || `jeffery@${fallbackDomain}`}).`;
       break;
     }
 

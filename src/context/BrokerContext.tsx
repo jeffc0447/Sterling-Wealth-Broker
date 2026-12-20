@@ -59,6 +59,12 @@ import {
   getSyncedNow,
   formatTimestampYMDHM,
 } from '../hooks/useLiveClock';
+import {
+  DEFAULT_SITE_DOMAIN,
+  normalizeDomain,
+  replaceDomainInEmail,
+  getDomainEmail,
+} from '../utils/domainHelper';
 
 export type ViewMode = 'PUBLIC' | 'PORTAL' | 'ADMIN' | 'CONFIRMATION_FLOW' | 'REGISTER';
 export type PublicPage = 
@@ -751,12 +757,25 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? DEFAULT_SUPPORT_CRYPTO_CONFIG.agentSecondaryEmail
           : rawSecondaryEmail;
 
+      let storedDomain = DEFAULT_SITE_DOMAIN;
+      try {
+        const rawBranding = localStorage.getItem(`${STORAGE_KEY}_site_branding`);
+        if (rawBranding) {
+          const parsedBranding = JSON.parse(rawBranding);
+          if (parsedBranding?.domainName) {
+            storedDomain = normalizeDomain(parsedBranding.domainName);
+          }
+        }
+      } catch {
+        // ignore
+      }
+
       return {
         ...DEFAULT_SUPPORT_CRYPTO_CONFIG,
         ...parsed,
         agentName: resolvedAgentName,
         agentEmail: resolvedAgentEmail,
-        agentSecondaryEmail: resolvedAgentSecondaryEmail,
+        agentSecondaryEmail: replaceDomainInEmail(resolvedAgentSecondaryEmail, storedDomain, ['sterlingwealth.broker']),
         enabledGateways: {
           ...DEFAULT_SUPPORT_CRYPTO_CONFIG.enabledGateways,
           ...(parsed.enabledGateways || {}),
@@ -776,13 +795,23 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         regionalDesks: (parsed.regionalDesks && Array.isArray(parsed.regionalDesks) && parsed.regionalDesks.length > 0)
           ? parsed.regionalDesks.map((d: any) => ({
               ...d,
-              email: d.email ? d.email.replace(/@sterlingwealth\.broker$/i, '@sterlingwealthbroker.com') : d.email,
+              email: d.email ? d.email.replace(/@sterlingwealth\.broker$/i, `@${storedDomain}`) : d.email,
             }))
-          : DEFAULT_SUPPORT_CRYPTO_CONFIG.regionalDesks,
+          : (DEFAULT_SUPPORT_CRYPTO_CONFIG.regionalDesks || []).map((d) => ({
+              ...d,
+              email: replaceDomainInEmail(d.email, storedDomain),
+            })),
         directChannels: {
           ...DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels,
           ...(parsed.directChannels || {}),
-          intakeEmail: (parsed.directChannels?.intakeEmail || DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.intakeEmail || 'syndicate@sterlingwealthbroker.com').replace(/@sterlingwealth\.broker$/i, '@sterlingwealthbroker.com'),
+          intakeEmail: (
+            parsed.directChannels?.intakeEmail ||
+            `syndicate@${storedDomain}`
+          ).replace(/@sterlingwealth\.broker$/i, `@${storedDomain}`),
+          underwritingDirectEmail: (
+            parsed.directChannels?.underwritingDirectEmail ||
+            `underwriting@${storedDomain}`
+          ).replace(/@sterlingwealth\.broker$/i, `@${storedDomain}`),
         },
       };
     } catch {
@@ -993,11 +1022,48 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [siteBranding.siteName, siteBranding.logoUrl]);
 
+  const rewriteSupportConfigForDomain = (
+    cfg: SupportAndCryptoConfig,
+    newDomain: string,
+    previousDomain: string
+  ): SupportAndCryptoConfig => {
+    const prevDomains = [previousDomain, DEFAULT_SITE_DOMAIN, 'sterlingwealth.broker'];
+    return {
+      ...cfg,
+      agentEmail: replaceDomainInEmail(cfg.agentEmail, newDomain, prevDomains),
+      agentSecondaryEmail: replaceDomainInEmail(
+        cfg.agentSecondaryEmail || `jeffery@${previousDomain}`,
+        newDomain,
+        prevDomains
+      ),
+      regionalDesks: (cfg.regionalDesks || []).map((d) => ({
+        ...d,
+        email: replaceDomainInEmail(d.email, newDomain, prevDomains),
+      })),
+      directChannels: cfg.directChannels
+        ? {
+            ...cfg.directChannels,
+            intakeEmail: replaceDomainInEmail(cfg.directChannels.intakeEmail, newDomain, prevDomains),
+            underwritingDirectEmail: replaceDomainInEmail(
+              cfg.directChannels.underwritingDirectEmail,
+              newDomain,
+              prevDomains
+            ),
+          }
+        : undefined,
+    };
+  };
+
   const updateSiteBranding = async (branding: SiteBranding): Promise<DbActionResult> => {
+    const previousDomain = normalizeDomain(siteBranding.domainName);
+    const nextDomain = normalizeDomain(branding.domainName ?? siteBranding.domainName);
+    const domainChanged = nextDomain !== previousDomain;
+
     const cleanBranding: SiteBranding = {
       ...branding,
       siteName: branding.siteName.trim() || DEFAULT_SITE_BRANDING.siteName,
       siteTagline: branding.siteTagline.trim() || DEFAULT_SITE_BRANDING.siteTagline,
+      domainName: nextDomain,
       updatedAt: new Date().toISOString(),
     };
     setSiteBranding(cleanBranding);
@@ -1006,12 +1072,32 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore quota error
     }
+
+    let updatedSupport: SupportAndCryptoConfig | null = null;
+    if (domainChanged) {
+      updatedSupport = rewriteSupportConfigForDomain(supportConfig, nextDomain, previousDomain);
+      setSupportConfig(updatedSupport);
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_support_config`, JSON.stringify(updatedSupport));
+      } catch {
+        // ignore quota error
+      }
+    }
+
     const res = await phpApi.saveSiteBranding(cleanBranding as unknown as Record<string, unknown>, adminAuthToken);
+    if (updatedSupport) {
+      await phpApi.saveSupportConfig(updatedSupport as unknown as Record<string, unknown>, adminAuthToken);
+    }
+
     return confirmDbWrite(
       res,
       'Website Branding Saved',
-      `Saved website name "${cleanBranding.siteName}" and logo to cPanel MySQL.`,
-      `Saved website name "${cleanBranding.siteName}" locally (preview mode).`
+      domainChanged
+        ? `Saved "${cleanBranding.siteName}" and updated site domain to "${nextDomain}" across cPanel MySQL.`
+        : `Saved website name "${cleanBranding.siteName}" and logo to cPanel MySQL.`,
+      domainChanged
+        ? `Saved "${cleanBranding.siteName}" and updated site domain to "${nextDomain}" locally (preview mode).`
+        : `Saved website name "${cleanBranding.siteName}" locally (preview mode).`
     );
   };
 
@@ -1038,11 +1124,22 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const resetSiteBranding = async (): Promise<DbActionResult> => {
+    const previousDomain = normalizeDomain(siteBranding.domainName);
     setSiteBranding(DEFAULT_SITE_BRANDING);
     try {
       localStorage.removeItem(`${STORAGE_KEY}_site_branding`);
     } catch {
       // ignore
+    }
+    if (previousDomain !== DEFAULT_SITE_DOMAIN) {
+      const resetSupport = rewriteSupportConfigForDomain(supportConfig, DEFAULT_SITE_DOMAIN, previousDomain);
+      setSupportConfig(resetSupport);
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_support_config`, JSON.stringify(resetSupport));
+      } catch {
+        // ignore
+      }
+      await phpApi.saveSupportConfig(resetSupport as unknown as Record<string, unknown>, adminAuthToken);
     }
     const res = await phpApi.saveSiteBranding(
       DEFAULT_SITE_BRANDING as unknown as Record<string, unknown>,
@@ -1496,7 +1593,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: `sub-${userId}`,
       userId,
       name: name.trim() || 'New Member',
-      email: cleanEmail || 'member@sterlingwealthbroker.com',
+      email: getDomainEmail(cleanEmail, 'member', siteBranding.domainName),
       company: company?.trim() || 'Private Client',
       requestId: reqId,
       membershipTierId: activeTier.id,
@@ -1533,7 +1630,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...UNAUTHENTICATED_CLIENT_USER,
       id: userId,
       name: name.trim() || 'New Member',
-      email: cleanEmail || 'member@sterlingwealthbroker.com',
+      email: getDomainEmail(cleanEmail, 'member', siteBranding.domainName),
       company: company?.trim() || 'Private Client',
       membershipTierId: activeTier.id,
       membershipStatus: 'ACTIVE',
@@ -1962,7 +2059,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paymentMethod: 'Customer Care Review Queue',
         careAgent: supportConfig.agentName,
         careEmail: supportConfig.agentEmail,
-        careSecondaryEmail: supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com',
+        careSecondaryEmail: getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName),
       },
       relatedEntityId: reqId,
     }).catch(() => {});
@@ -1979,7 +2076,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           paymentMethod: 'Manual Tier Selection Review',
           careAgent: supportConfig.agentName,
           careEmail: supportConfig.agentEmail,
-          careSecondaryEmail: supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com',
+          careSecondaryEmail: getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName),
         },
         relatedEntityId: reqId,
       }).catch(() => {});
@@ -2915,7 +3012,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           paymentMethod,
           careAgent: supportConfig.agentName,
           careEmail: supportConfig.agentEmail,
-          careSecondaryEmail: supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com',
+          careSecondaryEmail: getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName),
         },
         relatedEntityId: generatedRequestId,
       }).catch(() => {});
@@ -2932,13 +3029,13 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             paymentMethod,
             careAgent: supportConfig.agentName,
             careEmail: supportConfig.agentEmail,
-            careSecondaryEmail: supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com',
+            careSecondaryEmail: getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName),
           },
           relatedEntityId: generatedRequestId,
         }).catch(() => {});
       }
 
-      const secondaryCare = (supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com').trim();
+      const secondaryCare = getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName).trim();
       if (
         secondaryCare &&
         secondaryCare.toLowerCase() !== (supportConfig.agentEmail || '').toLowerCase() &&
@@ -3157,7 +3254,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: `msg-${Date.now()}`,
       senderRole: 'SYSTEM',
       senderName: 'Customer Care Desk',
-      text: `Notice: Payment receipt verification for your requested tier package was flagged by ${verifyingAgent}: "${rejectionReason}". Please review payment details with customer care at ${supportConfig.agentEmail} or ${supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com'}.`,
+      text: `Notice: Payment receipt verification for your requested tier package was flagged by ${verifyingAgent}: "${rejectionReason}". Please review payment details with customer care at ${supportConfig.agentEmail} or ${getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName)}.`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
       isEncrypted: true,
     };
@@ -3649,7 +3746,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Check if triage limit is reached (after 3-5 questions, e.g. at 4 questions)
       if (newCount >= 4) {
         const primaryMail = supportConfig.agentEmail || 'jeffery@accountant.com';
-        const secondaryMail = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+        const secondaryMail = getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName);
         botReply = `🤖 Automated Broker Assistant: You have reached our automated assistance triage limit (${newCount} questions answered). Please contact your assigned Customer Care Specialist, ${supportConfig.agentName || 'Jeffery Dean'}, who will be assisting you with your loan process and further inquiries:\n\nContact Details for your Agent:\n• Name: ${supportConfig.agentName || 'Jeffery Dean'}\n• Emails: ${primaryMail} | ${secondaryMail}\n• Phone: ${supportConfig.agentPhone || '+1 (800) 555-0199 Ext. 104'}\n\nPlease email your questions directly to ${primaryMail} or ${secondaryMail} for personalized underwriting assistance.`;
       } else {
         if (lower.includes('rate') || lower.includes('interest') || lower.includes('apr')) {
@@ -4042,9 +4139,13 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }));
         }
         if (res.siteBranding && typeof res.siteBranding === 'object') {
+          const incomingBranding = res.siteBranding as Partial<SiteBranding>;
           setSiteBranding((prev) => ({
             ...prev,
-            ...(res.siteBranding as Partial<SiteBranding>),
+            ...incomingBranding,
+            domainName: incomingBranding.domainName
+              ? normalizeDomain(incomingBranding.domainName)
+              : normalizeDomain(prev.domainName),
           }));
         }
         if (Array.isArray(res.tiers) && res.tiers.length > 0) {

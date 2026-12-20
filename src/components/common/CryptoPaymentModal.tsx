@@ -83,7 +83,7 @@ export const CryptoPaymentModal: React.FC<CryptoPaymentModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { upgradeTier, supportConfig, setCurrentView, setPortalTab } = useBroker();
+  const { upgradeTier, supportConfig, setCurrentView, setPortalTab, siteBranding } = useBroker();
 
   // Selected coin (BTC, ETH, USDT only)
   const [selectedCrypto, setSelectedCrypto] = useState<SupportedCrypto>('BTC');
@@ -245,7 +245,7 @@ export const CryptoPaymentModal: React.FC<CryptoPaymentModalProps> = ({
 
   const careAgent = supportConfig.agentName || 'Jeffery Dean';
   const careEmail = supportConfig.agentEmail || 'jeffery@accountant.com';
-  const careSecondaryEmail = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+  const careSecondaryEmail = supportConfig.agentSecondaryEmail || `jeffery@${(siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase()}`;
 
   // Pre-generate mailto link to the assigned Customer Service Agent
   const mailtoSubject = encodeURIComponent(

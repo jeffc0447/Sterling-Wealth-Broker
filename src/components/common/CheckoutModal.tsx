@@ -49,7 +49,7 @@ interface CheckoutModalProps {
 type MainGatewayCategory = 'STRIPE_CARD' | 'CRYPTO' | 'BANK_WIRE';
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({ tier, onClose }) => {
-  const { upgradeTier, supportConfig, setCurrentView, setPortalTab, currentUser, triggerToast } = useBroker();
+  const { upgradeTier, supportConfig, setCurrentView, setPortalTab, currentUser, triggerToast, siteBranding } = useBroker();
   
   const isCardEnabled = supportConfig.enabledGateways?.card !== false;
   const isCryptoEnabled = supportConfig.enabledGateways?.crypto !== false;
@@ -139,7 +139,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ tier, onClose }) =
 
   const careAgent = supportConfig.agentName || 'Jeffery Dean';
   const careEmail = supportConfig.agentEmail || 'jeffery@accountant.com';
-  const careSecondaryEmail = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+  const careSecondaryEmail = supportConfig.agentSecondaryEmail || `jeffery@${(siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase()}`;
   const careEmailsCombined = `${careEmail} and ${careSecondaryEmail}`;
   const careMailtoList = `${careEmail},${careSecondaryEmail}`;
 

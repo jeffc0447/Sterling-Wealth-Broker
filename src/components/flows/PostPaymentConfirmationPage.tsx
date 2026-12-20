@@ -27,6 +27,7 @@ export const PostPaymentConfirmationPage: React.FC = () => {
     setPortalTab,
     triggerToast,
     resubmitClientProof,
+    siteBranding,
   } = useBroker();
 
   const [hasCopiedEmail, setHasCopiedEmail] = useState(false);
@@ -43,7 +44,7 @@ export const PostPaymentConfirmationPage: React.FC = () => {
   const amount = pending?.requestedAmount || targetTier.price;
   const requestedDate = pending?.requestedAt || formatReadableDateTime();
   const careEmail = supportConfig.agentEmail || 'jeffery@accountant.com';
-  const careSecondaryEmail = supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com';
+  const careSecondaryEmail = supportConfig.agentSecondaryEmail || `jeffery@${(siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase()}`;
   const careAgent = supportConfig.agentName || 'Jeffery Dean';
 
   const mailtoSubject = encodeURIComponent(`[Payment Proof] ${requestId} - ${tierName} Upgrade`);

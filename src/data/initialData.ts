@@ -1309,6 +1309,7 @@ export const DEFAULT_HOMEPAGE_CMS_CONTENT: HomepageCMSContent = {
 export const DEFAULT_SITE_BRANDING: SiteBranding = {
   siteName: 'Sterling Wealth Broker',
   siteTagline: 'Institutional Financial Brokerage',
+  domainName: 'sterlingwealthbroker.com',
   logoUrl: null,
   logoFileName: undefined,
 };

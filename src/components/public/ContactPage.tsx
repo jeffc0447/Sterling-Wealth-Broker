@@ -20,7 +20,8 @@ import { useBroker } from '../../context/BrokerContext';
 import { phpApi, CONTACT_RECIPIENT_EMAIL } from '../../services/phpApiService';
 
 export const ContactPage: React.FC = () => {
-  const { triggerToast, openRegistrationWithTier, navigateToPublicPage, supportConfig, sendAutomatedEmail, emailConfig } = useBroker();
+  const { triggerToast, openRegistrationWithTier, navigateToPublicPage, supportConfig, sendAutomatedEmail, emailConfig, siteBranding } = useBroker();
+  const activeDomain = (siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -395,7 +396,7 @@ export const ContactPage: React.FC = () => {
                           badge: 'GMT Desks',
                           address: 'One Canada Square, Canary Wharf, London E14 5AA',
                           phone: '+44 20 7946 0912',
-                          email: 'london.desk@sterlingwealthbroker.com',
+                          email: `london.desk@${activeDomain}`,
                           opsDetail: 'Direct SWIFT Ops',
                         },
                         {
@@ -404,7 +405,7 @@ export const ContactPage: React.FC = () => {
                           badge: 'EST Desks',
                           address: '40 Wall Street, 28th Floor, New York, NY 10005',
                           phone: '+1 (212) 555-8819',
-                          email: 'newyork.desk@sterlingwealthbroker.com',
+                          email: `newyork.desk@${activeDomain}`,
                           opsDetail: 'Corporate Credit',
                         },
                         {
@@ -413,7 +414,7 @@ export const ContactPage: React.FC = () => {
                           badge: 'PST Desks',
                           address: '240 Stockton St, Suite 800, San Francisco, CA 94108',
                           phone: '+1 (415) 555-9031',
-                          email: 'sf.desk@sterlingwealthbroker.com',
+                          email: `sf.desk@${activeDomain}`,
                           opsDetail: 'Growth & Tech',
                         },
                       ]
@@ -490,10 +491,10 @@ export const ContactPage: React.FC = () => {
                       PGP Encrypted Intake
                     </span>
                     <a
-                      href={`mailto:${supportConfig.directChannels?.intakeEmail || 'syndicate@sterlingwealthbroker.com'}`}
+                      href={`mailto:${supportConfig.directChannels?.intakeEmail || `syndicate@${activeDomain}`}`}
                       className="text-emerald-400 font-mono font-medium hover:underline flex items-center gap-1"
                     >
-                      <span>{supportConfig.directChannels?.intakeEmail || 'syndicate@sterlingwealthbroker.com'}</span>
+                      <span>{supportConfig.directChannels?.intakeEmail || `syndicate@${activeDomain}`}</span>
                     </a>
                   </div>
                   <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950 border border-slate-800">

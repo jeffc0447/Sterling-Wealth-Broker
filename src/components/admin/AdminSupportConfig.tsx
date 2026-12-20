@@ -3,6 +3,12 @@ import { useBroker } from '../../context/BrokerContext';
 import { SupportAndCryptoConfig, RegionalUnderwritingDesk, DirectVerifiedChannels } from '../../types';
 import { DEFAULT_SUPPORT_CRYPTO_CONFIG } from '../../data/initialData';
 import {
+  normalizeDomain,
+  isValidDomain,
+  ensureEmailValue,
+  getDomainEmail,
+} from '../../utils/domainHelper';
+import {
   UserCheck,
   Mail,
   Phone,
@@ -35,21 +41,28 @@ import {
 } from 'lucide-react';
 
 export const AdminSupportConfig: React.FC = () => {
-  const { supportConfig, updateSupportConfig, resetSupportConfig, triggerToast } = useBroker();
+  const {
+    supportConfig,
+    updateSupportConfig,
+    resetSupportConfig,
+    triggerToast,
+    siteBranding,
+    updateSiteBranding,
+  } = useBroker();
 
-  // Helper to ensure all domain emails end in @sterlingwealthbroker.com
-  const enforceSterlingDomain = (email: string, fallbackUser: string): string => {
-    const trimmed = (email || '').trim();
-    if (!trimmed) return `${fallbackUser}@sterlingwealthbroker.com`;
-    const userPart = trimmed.split('@')[0].trim();
-    return `${userPart || fallbackUser}@sterlingwealthbroker.com`;
-  };
+  const activeDomain = normalizeDomain(siteBranding.domainName);
+  const [domainInput, setDomainInput] = useState(activeDomain);
+  const [isApplyingDomain, setIsApplyingDomain] = useState(false);
+
+  useEffect(() => {
+    setDomainInput(activeDomain);
+  }, [activeDomain]);
 
   const buildFormState = useCallback((cfg: SupportAndCryptoConfig): SupportAndCryptoConfig => ({
     ...cfg,
     agentName: (cfg.agentName || 'Jeffery Dean').trim(),
     agentEmail: (cfg.agentEmail || 'jeffery@accountant.com').trim(),
-    agentSecondaryEmail: (cfg.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com').trim(),
+    agentSecondaryEmail: getDomainEmail(cfg.agentSecondaryEmail, 'jeffery', activeDomain),
     walletAddresses: { ...cfg.walletAddresses },
     bankWire: { ...cfg.bankWire },
     enabledGateways: {
@@ -64,16 +77,19 @@ export const AdminSupportConfig: React.FC = () => {
     regionalDesks: cfg.regionalDesks && cfg.regionalDesks.length > 0
       ? cfg.regionalDesks.map(d => ({
           ...d,
-          email: enforceSterlingDomain(d.email, 'desk'),
+          email: ensureEmailValue(d.email, 'desk', activeDomain),
         }))
-      : (DEFAULT_SUPPORT_CRYPTO_CONFIG.regionalDesks || []).map(d => ({ ...d })),
+      : (DEFAULT_SUPPORT_CRYPTO_CONFIG.regionalDesks || []).map(d => ({
+          ...d,
+          email: ensureEmailValue(d.email, 'desk', activeDomain),
+        })),
     directChannels: {
       tollFree: cfg.directChannels?.tollFree ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.tollFree || '+1 (800) 555-STERLING'),
-      intakeEmail: enforceSterlingDomain(cfg.directChannels?.intakeEmail || '', 'syndicate'),
+      intakeEmail: ensureEmailValue(cfg.directChannels?.intakeEmail, 'syndicate', activeDomain),
       hours: cfg.directChannels?.hours ?? (DEFAULT_SUPPORT_CRYPTO_CONFIG.directChannels?.hours || 'Monday – Friday: 24h Global'),
-      underwritingDirectEmail: enforceSterlingDomain(cfg.directChannels?.underwritingDirectEmail || '', 'underwriting'),
+      underwritingDirectEmail: ensureEmailValue(cfg.directChannels?.underwritingDirectEmail, 'underwriting', activeDomain),
     },
-  }), []);
+  }), [activeDomain]);
 
   // Local form state initialized from context
   const [formData, setRawFormData] = useState<SupportAndCryptoConfig>(() => buildFormState(supportConfig));
@@ -97,6 +113,32 @@ export const AdminSupportConfig: React.FC = () => {
   const [showResetModal, setShowResetModal] = useState(false);
   const [testPopupGateway, setTestPopupGateway] = useState<'card' | 'crypto' | null>(null);
 
+  const handleApplySiteDomain = async () => {
+    const trimmed = domainInput.trim();
+    if (!trimmed || !isValidDomain(trimmed)) {
+      triggerToast('Invalid Domain', 'Please enter a valid domain name such as mycompany.com.', 'warning');
+      return;
+    }
+    const cleanDomain = normalizeDomain(trimmed);
+    setDomainInput(cleanDomain);
+    setIsApplyingDomain(true);
+    const res = await updateSiteBranding({
+      ...siteBranding,
+      domainName: cleanDomain,
+    });
+    setIsApplyingDomain(false);
+    setIsDirty(false);
+    if (res.success) {
+      triggerToast(
+        'Website Domain Updated',
+        `Replaced previous domain with "${cleanDomain}" across site emails, desks, and notices.`,
+        'success'
+      );
+    } else {
+      triggerToast('Domain Update Failed', res.message || 'Could not update domain in database.', 'warning');
+    }
+  };
+
   const handleDeskChange = (index: number, field: keyof RegionalUnderwritingDesk, value: string) => {
     const updated = [...(formData.regionalDesks || [])];
     if (updated[index]) {
@@ -118,7 +160,7 @@ export const AdminSupportConfig: React.FC = () => {
       badge: 'Regional Ops',
       address: 'Financial Center Tower, Suite 1200',
       phone: '+1 (800) 555-0100',
-      email: 'regional.desk@sterlingwealthbroker.com',
+      email: `regional.desk@${activeDomain}`,
       opsDetail: 'Commercial Underwriting & Syndication',
     };
     setFormData({
@@ -141,9 +183,9 @@ export const AdminSupportConfig: React.FC = () => {
       ...formData,
       directChannels: {
         tollFree: formData.directChannels?.tollFree || '+1 (800) 555-STERLING',
-        intakeEmail: formData.directChannels?.intakeEmail || 'syndicate@sterlingwealthbroker.com',
+        intakeEmail: formData.directChannels?.intakeEmail || `syndicate@${activeDomain}`,
         hours: formData.directChannels?.hours || 'Monday – Friday: 24h Global',
-        underwritingDirectEmail: formData.directChannels?.underwritingDirectEmail || 'underwriting@sterlingwealthbroker.com',
+        underwritingDirectEmail: formData.directChannels?.underwritingDirectEmail || `underwriting@${activeDomain}`,
         ...formData.directChannels,
         [field]: value,
       },
@@ -157,16 +199,16 @@ export const AdminSupportConfig: React.FC = () => {
 
     const sanitizedDesks = (formData.regionalDesks || []).map((d, idx) => ({
       ...d,
-      email: enforceSterlingDomain(d.email, `desk.${idx + 1}`),
+      email: ensureEmailValue(d.email, `desk.${idx + 1}`, activeDomain),
     }));
     const sanitizedDirectChannels = {
       tollFree: formData.directChannels?.tollFree?.trim() || '+1 (800) 555-STERLING',
-      intakeEmail: enforceSterlingDomain(formData.directChannels?.intakeEmail || '', 'syndicate'),
+      intakeEmail: ensureEmailValue(formData.directChannels?.intakeEmail, 'syndicate', activeDomain),
       hours: formData.directChannels?.hours?.trim() || 'Monday – Friday: 24h Global',
-      underwritingDirectEmail: enforceSterlingDomain(formData.directChannels?.underwritingDirectEmail || '', 'underwriting'),
+      underwritingDirectEmail: ensureEmailValue(formData.directChannels?.underwritingDirectEmail, 'underwriting', activeDomain),
     };
     const sanitizedAgentEmail = (formData.agentEmail || 'jeffery@accountant.com').trim();
-    const sanitizedAgentSecondaryEmail = (formData.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com').trim();
+    const sanitizedAgentSecondaryEmail = getDomainEmail(formData.agentSecondaryEmail, 'jeffery', activeDomain);
     const sanitizedAgentName = (formData.agentName || 'Jeffery Dean').trim();
 
     const updatedConfig = {
@@ -279,7 +321,7 @@ export const AdminSupportConfig: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-400 leading-relaxed">
-                This will delete any customized depository bank coordinates, crypto escrow addresses, or customer service agent data and restore the verified baseline (<strong className="text-white">Jeffery Dean / jeffery@accountant.com &amp; jeffery@sterlingwealthbroker.com</strong>).
+                This will delete any customized depository bank coordinates, crypto escrow addresses, or customer service agent data and restore the verified baseline (<strong className="text-white">Jeffery Dean / jeffery@accountant.com &amp; jeffery@{activeDomain}</strong>).
               </p>
 
               <div className="flex justify-end gap-2.5 pt-2">
@@ -703,7 +745,7 @@ export const AdminSupportConfig: React.FC = () => {
                   required
                   value={formData.agentSecondaryEmail || ''}
                   onChange={(e) => setFormData({ ...formData, agentSecondaryEmail: e.target.value })}
-                  placeholder="e.g. jeffery@sterlingwealthbroker.com"
+                  placeholder={`e.g. jeffery@${activeDomain}`}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
                 />
                 <span className="text-[10px] text-emerald-400 font-mono mt-0.5 block">
@@ -804,7 +846,7 @@ export const AdminSupportConfig: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Configure official contact office addresses, phone numbers, and verified @sterlingwealthbroker.com email channels displayed on the Contact page.
+                    Configure official contact office addresses, phone numbers, active site domain, and email channels displayed on the Contact page.
                   </p>
                 </div>
               </div>
@@ -817,6 +859,42 @@ export const AdminSupportConfig: React.FC = () => {
               </div>
             </div>
 
+            {/* Active Website Domain Switcher */}
+            <div className="bg-slate-950/70 border border-emerald-500/25 rounded-xl p-4 flex flex-col md:flex-row md:items-end justify-between gap-3">
+              <div className="flex-1 space-y-1.5">
+                <label
+                  htmlFor="support-active-domain"
+                  className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5"
+                >
+                  <Globe2 className="w-3.5 h-3.5" />
+                  <span>Website Domain Name</span>
+                </label>
+                <p className="text-[11px] text-slate-400">
+                  Replace <span className="font-mono text-slate-200">{activeDomain}</span> with any custom domain name. All desk, intake, support, chat, FAQ, and email addresses using the site domain update automatically.
+                </p>
+                <input
+                  id="support-active-domain"
+                  type="text"
+                  value={domainInput}
+                  onChange={(e) => setDomainInput(e.target.value)}
+                  placeholder="e.g. mycompany.com"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full md:max-w-md bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isApplyingDomain}
+                onClick={handleApplySiteDomain}
+                className="min-h-[38px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+              >
+                {isApplyingDomain ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{isApplyingDomain ? 'Updating...' : 'Apply Domain'}</span>
+              </button>
+            </div>
+
             {/* Direct Verified Channels Panel */}
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
@@ -826,8 +904,8 @@ export const AdminSupportConfig: React.FC = () => {
                     Direct Verified Channels Configuration
                   </h4>
                 </div>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  Domain Enforced: @sterlingwealthbroker.com
+                <span className="text-[10px] text-emerald-400 font-mono">
+                  Active Domain: @{activeDomain}
                 </span>
               </div>
 
@@ -858,11 +936,11 @@ export const AdminSupportConfig: React.FC = () => {
                     required
                     value={formData.directChannels?.intakeEmail || ''}
                     onChange={(e) => handleDirectChannelChange('intakeEmail', e.target.value)}
-                    placeholder="syndicate@sterlingwealthbroker.com"
+                    placeholder={`syndicate@${activeDomain}`}
                     className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono"
                   />
-                  <span className="text-[10px] text-emerald-400 font-mono mt-1 block">
-                    Must be @sterlingwealthbroker.com
+                  <span className="text-[10px] text-slate-400 font-mono mt-1 block">
+                    Supports any custom domain (default: @{activeDomain})
                   </span>
                 </div>
 
@@ -894,7 +972,7 @@ export const AdminSupportConfig: React.FC = () => {
                     Regional Underwriting Desks ({formData.regionalDesks?.length || 0})
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    Edit each physical desk's office address, direct telephone, and designated @sterlingwealthbroker.com email.
+                    Edit each physical desk's office address, direct telephone, and designated email (any custom domain supported).
                   </p>
                 </div>
                 <button
@@ -1006,11 +1084,11 @@ export const AdminSupportConfig: React.FC = () => {
                           required
                           value={desk.email}
                           onChange={(e) => handleDeskChange(idx, 'email', e.target.value)}
-                          placeholder="e.g. london.desk@sterlingwealthbroker.com"
+                          placeholder={`e.g. london.desk@${activeDomain}`}
                           className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500 font-mono"
                         />
-                        <span className="text-[10px] text-emerald-400 font-mono mt-0.5 block">
-                          Must be @sterlingwealthbroker.com
+                        <span className="text-[10px] text-slate-400 font-mono mt-0.5 block">
+                          Any custom domain allowed (default: @{activeDomain})
                         </span>
                       </div>
 
@@ -1042,13 +1120,13 @@ export const AdminSupportConfig: React.FC = () => {
                 onClick={() => {
                   const sanitizedDesks = (formData.regionalDesks || []).map((d, idx) => ({
                     ...d,
-                    email: enforceSterlingDomain(d.email, `desk.${idx + 1}`),
+                    email: ensureEmailValue(d.email, `desk.${idx + 1}`, activeDomain),
                   }));
                   const sanitizedDirectChannels = {
                     tollFree: formData.directChannels?.tollFree?.trim() || '+1 (800) 555-STERLING',
-                    intakeEmail: enforceSterlingDomain(formData.directChannels?.intakeEmail || '', 'syndicate'),
+                    intakeEmail: ensureEmailValue(formData.directChannels?.intakeEmail, 'syndicate', activeDomain),
                     hours: formData.directChannels?.hours?.trim() || 'Monday – Friday: 24h Global',
-                    underwritingDirectEmail: enforceSterlingDomain(formData.directChannels?.underwritingDirectEmail || '', 'underwriting'),
+                    underwritingDirectEmail: ensureEmailValue(formData.directChannels?.underwritingDirectEmail, 'underwriting', activeDomain),
                   };
                   const updated = {
                     ...formData,
@@ -1057,7 +1135,7 @@ export const AdminSupportConfig: React.FC = () => {
                   };
                   setFormData(updated);
                   updateSupportConfig(updated);
-                  triggerToast('Regional Desks Updated', 'Contact office addresses, phone numbers, and @sterlingwealthbroker.com emails are now live.', 'success');
+                  triggerToast('Regional Desks Updated', `Contact office addresses, phone numbers, and desk emails (@${activeDomain}) are now live.`, 'success');
                 }}
                 className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-lg shadow-sky-600/20 transition cursor-pointer"
               >
@@ -1701,7 +1779,7 @@ export const AdminSupportConfig: React.FC = () => {
                 </div>
                 <div className="py-2 px-3 bg-slate-800 text-slate-200 rounded-lg text-center font-mono text-[11px] flex flex-col items-center justify-center gap-0.5">
                   <span>{formData.agentEmail}</span>
-                  <span>{formData.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com'}</span>
+                  <span>{getDomainEmail(formData.agentSecondaryEmail, 'jeffery', activeDomain)}</span>
                 </div>
               </div>
 

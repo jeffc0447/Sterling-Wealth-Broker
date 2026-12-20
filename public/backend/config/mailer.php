@@ -180,7 +180,11 @@ class EmailNotifier {
                 $method = htmlspecialchars((string)($vars['paymentMethod'] ?? 'BANK_WIRE'), ENT_QUOTES, 'UTF-8');
                 $careAgent = htmlspecialchars((string)($vars['careAgent'] ?? 'Jeffery Dean'), ENT_QUOTES, 'UTF-8');
                 $careEmail = htmlspecialchars((string)($vars['careEmail'] ?? 'jeffery@accountant.com'), ENT_QUOTES, 'UTF-8');
-                $careSecondaryEmail = htmlspecialchars((string)($vars['careSecondaryEmail'] ?? 'jeffery@sterlingwealthbroker.com'), ENT_QUOTES, 'UTF-8');
+                $activeMailDomain = trim((string)($vars['siteDomain'] ?? ''));
+                if ($activeMailDomain === '') {
+                    $activeMailDomain = 'sterlingwealthbroker.com';
+                }
+                $careSecondaryEmail = htmlspecialchars((string)($vars['careSecondaryEmail'] ?? ('jeffery@' . $activeMailDomain)), ENT_QUOTES, 'UTF-8');
                 $subject = "Payment Receipt Logged [{$reqId}] — {$tierName}";
                 $heading = 'Membership Settlement Pending Verification';
                 $badgeText = 'ESCROW VERIFICATION';

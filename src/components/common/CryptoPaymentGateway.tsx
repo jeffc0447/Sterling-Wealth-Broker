@@ -160,7 +160,8 @@ export const CryptoPaymentGateway: React.FC<CryptoPaymentGatewayProps> = ({
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  const { supportConfig } = useBroker();
+  const { supportConfig, siteBranding } = useBroker();
+  const activeDomain = (siteBranding.domainName || 'sterlingwealthbroker.com').trim().toLowerCase();
 
   // Keep selectedNetwork valid when coin changes
   const availableNetworks = COIN_NETWORKS[selectedCoin];
@@ -550,10 +551,10 @@ export const CryptoPaymentGateway: React.FC<CryptoPaymentGatewayProps> = ({
           </a>
           <span className="text-slate-500 font-sans">and</span>
           <a
-            href={`mailto:${supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com'}`}
+            href={`mailto:${supportConfig.agentSecondaryEmail || `jeffery@${activeDomain}`}`}
             className="text-emerald-400 hover:underline font-medium"
           >
-            {supportConfig.agentSecondaryEmail || 'jeffery@sterlingwealthbroker.com'}
+            {supportConfig.agentSecondaryEmail || `jeffery@${activeDomain}`}
           </a>
         </div>
       </div>

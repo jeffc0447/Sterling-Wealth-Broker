@@ -44,21 +44,75 @@ function upsertSystemSetting(PDO $pdo, string $key, array $value): void {
 }
 
 /**
- * Helper: Normalize regional desk emails
+ * Helper: Normalize a website domain name (PHP 7.4 compatible)
  */
-function sanitizeSupportConfig(array $config): array {
+function normalizeDomainName(?string $raw): string {
+    $d = strtolower(trim((string)$raw));
+    if ($d === '') {
+        return 'sterlingwealthbroker.com';
+    }
+    $d = preg_replace('#^https?://#i', '', $d);
+    $d = preg_replace('#^mailto:#i', '', $d);
+    $d = ltrim($d, '@');
+    $d = preg_replace('#[/?\#].*$#', '', $d);
+    $d = preg_replace('#:\d+$#', '', $d);
+    $d = preg_replace('#^www\.#i', '', $d);
+    $d = rtrim($d, '.');
+    $d = trim((string)$d);
+    return $d !== '' ? $d : 'sterlingwealthbroker.com';
+}
+
+/**
+ * Helper: Replace an email's domain if it matches the previous/default site domains
+ */
+function replaceEmailDomain(string $email, string $newDomain, array $replaceDomains): string {
+    $trimmed = trim($email);
+    if ($trimmed === '' || strpos($trimmed, '@') === false) {
+        return $trimmed;
+    }
+    $pos = strrpos($trimmed, '@');
+    $local = trim(substr($trimmed, 0, $pos));
+    $curDomain = strtolower(trim(substr($trimmed, $pos + 1)));
+    if ($local === '' || $curDomain === '') {
+        return $trimmed;
+    }
+    foreach ($replaceDomains as $candidate) {
+        if ($curDomain === strtolower(normalizeDomainName($candidate))) {
+            return $local . '@' . $newDomain;
+        }
+    }
+    return $trimmed;
+}
+
+/**
+ * Helper: Normalize regional desk & channel emails without overwriting custom admin-chosen domains
+ */
+function sanitizeSupportConfig(array $config, string $activeDomain = 'sterlingwealthbroker.com'): array {
+    $domain = normalizeDomainName($activeDomain);
     if (!empty($config['regionalDesks']) && is_array($config['regionalDesks'])) {
         foreach ($config['regionalDesks'] as &$desk) {
             if (is_array($desk) && !empty($desk['email'])) {
-                $deskEmailLower = strtolower((string)$desk['email']);
-                $suffix = '@sterlingwealthbroker.com';
-                if (substr($deskEmailLower, -strlen($suffix)) !== $suffix) {
-                    $prefix = explode('@', (string)$desk['email'])[0];
-                    $desk['email'] = $prefix . $suffix;
+                $email = trim((string)$desk['email']);
+                if (strpos($email, '@') === false) {
+                    $desk['email'] = $email . '@' . $domain;
+                } else {
+                    $desk['email'] = $email;
                 }
             }
         }
         unset($desk);
+    }
+    if (!empty($config['directChannels']) && is_array($config['directChannels'])) {
+        foreach (['intakeEmail', 'underwritingDirectEmail'] as $k) {
+            if (!empty($config['directChannels'][$k])) {
+                $email = trim((string)$config['directChannels'][$k]);
+                if (strpos($email, '@') === false) {
+                    $config['directChannels'][$k] = $email . '@' . $domain;
+                } else {
+                    $config['directChannels'][$k] = $email;
+                }
+            }
+        }
     }
     return $config;
 }
@@ -342,17 +396,62 @@ switch ($action) {
         if (!is_array($branding) || empty($branding['siteName'])) {
             sendError('Valid siteBranding object with siteName is required.', 400);
         }
+
+        $prevBranding = loadSystemSetting($pdo, 'site_branding');
+        $prevDomain = normalizeDomainName($prevBranding['domainName'] ?? 'sterlingwealthbroker.com');
+        $hasIncomingDomain = isset($branding['domainName']) && is_string($branding['domainName']) && trim($branding['domainName']) !== '';
+        $nextDomain = $hasIncomingDomain ? normalizeDomainName($branding['domainName']) : $prevDomain;
+
+        if (!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i', $nextDomain)) {
+            sendError('Invalid domain name format. Example: mycompany.com', 400);
+        }
+
         $cleanBranding = [
             'siteName'    => trim((string)$branding['siteName']),
             'siteTagline' => trim((string)($branding['siteTagline'] ?? 'INSTITUTIONAL DESK')),
+            'domainName'  => $nextDomain,
             'logoUrl'     => isset($branding['logoUrl']) && is_string($branding['logoUrl']) && trim($branding['logoUrl']) !== ''
                 ? trim($branding['logoUrl'])
                 : null,
         ];
         upsertSystemSetting($pdo, 'site_branding', $cleanBranding);
+
+        // If the site domain changed, swap matching domains in stored support_config emails automatically
+        if ($nextDomain !== $prevDomain) {
+            $storedSupport = loadSystemSetting($pdo, 'support_config');
+            if (is_array($storedSupport)) {
+                $targetObj = isset($storedSupport['supportConfig']) && is_array($storedSupport['supportConfig'])
+                    ? $storedSupport['supportConfig']
+                    : $storedSupport;
+                $replaceDomains = [$prevDomain, 'sterlingwealthbroker.com', 'sterlingwealth.broker'];
+                if (!empty($targetObj['agentEmail'])) {
+                    $targetObj['agentEmail'] = replaceEmailDomain((string)$targetObj['agentEmail'], $nextDomain, $replaceDomains);
+                }
+                if (!empty($targetObj['agentSecondaryEmail'])) {
+                    $targetObj['agentSecondaryEmail'] = replaceEmailDomain((string)$targetObj['agentSecondaryEmail'], $nextDomain, $replaceDomains);
+                }
+                if (!empty($targetObj['regionalDesks']) && is_array($targetObj['regionalDesks'])) {
+                    foreach ($targetObj['regionalDesks'] as &$desk) {
+                        if (is_array($desk) && !empty($desk['email'])) {
+                            $desk['email'] = replaceEmailDomain((string)$desk['email'], $nextDomain, $replaceDomains);
+                        }
+                    }
+                    unset($desk);
+                }
+                if (!empty($targetObj['directChannels']) && is_array($targetObj['directChannels'])) {
+                    foreach (['intakeEmail', 'underwritingDirectEmail'] as $k) {
+                        if (!empty($targetObj['directChannels'][$k])) {
+                            $targetObj['directChannels'][$k] = replaceEmailDomain((string)$targetObj['directChannels'][$k], $nextDomain, $replaceDomains);
+                        }
+                    }
+                }
+                upsertSystemSetting($pdo, 'support_config', $targetObj);
+            }
+        }
+
         sendJson([
             'syncedToDb'   => true,
-            'message'      => 'Website branding & logo settings saved permanently to cPanel MySQL.',
+            'message'      => 'Website branding, logo, and domain settings saved permanently to cPanel MySQL.',
             'siteBranding' => $cleanBranding,
             'updatedBy'    => $admin['email'] ?? $admin['name'] ?? 'admin',
             'timestamp'    => date('c'),
@@ -368,15 +467,21 @@ switch ($action) {
             sendError('Invalid configuration object', 400);
         }
 
+        $activeBranding = loadSystemSetting($pdo, 'site_branding');
+        $activeDomain = normalizeDomainName($activeBranding['domainName'] ?? 'sterlingwealthbroker.com');
+
         // Preserve separation even if a client sends bundled { supportConfig, homepageCMS, siteBranding }
         if (isset($rawConfig['supportConfig']) && is_array($rawConfig['supportConfig'])) {
-            $cleanSupport = sanitizeSupportConfig($rawConfig['supportConfig']);
+            if (isset($rawConfig['siteBranding']) && is_array($rawConfig['siteBranding'])) {
+                $bundledBranding = $rawConfig['siteBranding'];
+                $bundledBranding['domainName'] = normalizeDomainName($bundledBranding['domainName'] ?? $activeDomain);
+                $activeDomain = $bundledBranding['domainName'];
+                upsertSystemSetting($pdo, 'site_branding', $bundledBranding);
+            }
+            $cleanSupport = sanitizeSupportConfig($rawConfig['supportConfig'], $activeDomain);
             upsertSystemSetting($pdo, 'support_config', $cleanSupport);
             if (isset($rawConfig['homepageCMS']) && is_array($rawConfig['homepageCMS'])) {
                 upsertSystemSetting($pdo, 'homepage_cms', $rawConfig['homepageCMS']);
-            }
-            if (isset($rawConfig['siteBranding']) && is_array($rawConfig['siteBranding'])) {
-                upsertSystemSetting($pdo, 'site_branding', $rawConfig['siteBranding']);
             }
             sendJson([
                 'syncedToDb' => true,
@@ -387,7 +492,7 @@ switch ($action) {
             ]);
         }
 
-        $cleanSupport = sanitizeSupportConfig($rawConfig);
+        $cleanSupport = sanitizeSupportConfig($rawConfig, $activeDomain);
         upsertSystemSetting($pdo, 'support_config', $cleanSupport);
 
         sendJson([
