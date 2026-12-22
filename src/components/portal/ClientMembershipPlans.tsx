@@ -51,7 +51,7 @@ export const ClientMembershipPlans: React.FC = () => {
   const privateWealthInstrument = instruments.find((i) => i.id === 'inst-private-wealth-liquidity');
 
   return (
-    <div id="client-membership-plans" className="space-y-8 mt-6">
+    <div id="client-membership-plans" className="space-y-8">
       {/* Section Header */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-7 relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

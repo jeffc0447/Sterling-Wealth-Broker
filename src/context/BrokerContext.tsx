@@ -83,7 +83,15 @@ export type PublicPage =
   | 'pricing'
   | 'membership'
   | 'contact';
-export type PortalTab = 'OVERVIEW' | 'APPLY' | 'DOCUMENTS' | 'PAYMENTS' | 'MESSAGES';
+export type PortalTab =
+  | 'OVERVIEW'
+  | 'MEMBERSHIP_PLANS'
+  | 'APPLICATIONS'
+  | 'APPLY'
+  | 'LOAN_SCHEDULE'
+  | 'DOCUMENTS'
+  | 'PAYMENTS'
+  | 'MESSAGES';
 export type AdminTab = 
   | 'APPROVAL_QUEUE'
   | 'REGISTRATIONS_QUEUE'

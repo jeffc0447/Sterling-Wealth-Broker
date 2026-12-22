@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, MessageSquareLock, X, Bot } from 'lucide-react';
 import { useBroker } from '../../context/BrokerContext';
+import { PortalSidebar, PORTAL_PAGE_META } from './PortalSidebar';
 import { PortalHeader } from './PortalHeader';
 import { PortalOverview } from './PortalOverview';
+import { PortalApplications } from './PortalApplications';
+import { ClientMembershipPlans } from './ClientMembershipPlans';
+import { TierLoanDateEngine } from './TierLoanDateEngine';
 import { LoanApplicationWizard } from './LoanApplicationWizard';
 import { DocumentVault } from './DocumentVault';
 import { PaymentHistory } from './PaymentHistory';
@@ -10,6 +14,7 @@ import { EncryptedChat } from './EncryptedChat';
 
 export const ClientPortal: React.FC = () => {
   const [isFloatingChatOpen, setIsFloatingChatOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const {
     portalTab,
     isClientAuthenticated,
@@ -27,6 +32,12 @@ export const ClientPortal: React.FC = () => {
       setShowLoginModal(true);
     }
   }, [hasValidSession, setCurrentView, setShowLoginModal]);
+
+  useEffect(() => {
+    if (portalTab === 'MESSAGES' && isFloatingChatOpen) {
+      setIsFloatingChatOpen(false);
+    }
+  }, [portalTab, isFloatingChatOpen]);
 
   if (!hasValidSession) {
     return (
@@ -47,79 +58,89 @@ export const ClientPortal: React.FC = () => {
             }}
             className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition cursor-pointer"
           >
-            Return & Sign In
+            Return &amp; Sign In
           </button>
         </div>
       </div>
     );
   }
 
+  const pageMeta = PORTAL_PAGE_META[portalTab];
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col relative">
-      <PortalHeader />
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex relative">
+      {/* Left-Hand Side Navigation Menu */}
+      <PortalSidebar
+        mobileOpen={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
+      />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {portalTab === 'OVERVIEW' && <PortalOverview />}
-        {portalTab === 'APPLY' && <LoanApplicationWizard />}
-        {portalTab === 'DOCUMENTS' && <DocumentVault />}
-        {portalTab === 'PAYMENTS' && <PaymentHistory />}
-        {portalTab === 'MESSAGES' && <EncryptedChat />}
-      </main>
+      {/* Main Content Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <PortalHeader onOpenMobileMenu={() => setIsMobileMenuOpen(true)} />
 
-      {/* Floating Right-Hand-Side Encrypted Broker Chat Feature Widget */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end">
-        {isFloatingChatOpen ? (
-          <div className="w-[90vw] sm:w-[420px] bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-200">
-            <div className="bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
-                  <Bot className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <span>Encrypted Broker Chat</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  </h4>
-                  <span className="text-[10px] text-slate-400 font-mono">AES-256 GCM Secure Desk</span>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsFloatingChatOpen(false)}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition cursor-pointer"
-                title="Close chat"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="max-h-[500px] overflow-y-auto">
-              <EncryptedChat embedded={true} />
-            </div>
-          </div>
-        ) : (
-          <button
-            onClick={() => setIsFloatingChatOpen(true)}
-            className="group relative flex items-center gap-3 px-4 py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-2xl shadow-2xl shadow-emerald-500/30 transition-all hover:scale-105 active:scale-95 cursor-pointer border border-emerald-400/40"
-            title="Open Encrypted Broker Chat"
-          >
-            <div className="relative">
-              <MessageSquareLock className="w-5 h-5 text-slate-950" />
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-slate-950 rounded-full flex items-center justify-center">
-                <span className="w-1.5 h-1.5 bg-emerald-300 rounded-full animate-ping"></span>
-              </span>
-            </div>
-            <div className="text-left">
-              <span className="text-xs font-bold block leading-tight">Encrypted Broker Chat</span>
-              <span className="text-[10px] font-mono font-semibold text-slate-900/80">Active AI & Underwriter</span>
-            </div>
-            {chatQuestionCount > 0 && (
-              <span className="ml-1 w-5 h-5 rounded-full bg-slate-950 text-emerald-400 font-mono text-[10px] font-bold flex items-center justify-center">
-                {chatQuestionCount}
-              </span>
-            )}
-          </button>
-        )}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+          {portalTab !== 'OVERVIEW' && (
+            <p className="text-xs text-slate-400">{pageMeta.description}</p>
+          )}
+
+          {portalTab === 'OVERVIEW' && <PortalOverview />}
+          {portalTab === 'MEMBERSHIP_PLANS' && <ClientMembershipPlans />}
+          {portalTab === 'APPLICATIONS' && <PortalApplications />}
+          {portalTab === 'APPLY' && <LoanApplicationWizard />}
+          {portalTab === 'LOAN_SCHEDULE' && <TierLoanDateEngine />}
+          {portalTab === 'DOCUMENTS' && <DocumentVault />}
+          {portalTab === 'PAYMENTS' && <PaymentHistory />}
+          {portalTab === 'MESSAGES' && <EncryptedChat />}
+        </main>
       </div>
+
+      {/* Floating Broker Chat Shortcut (hidden when already on dedicated Messages page) */}
+      {portalTab !== 'MESSAGES' && (
+        <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end">
+          {isFloatingChatOpen ? (
+            <div className="w-[90vw] sm:w-[400px] bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-200">
+              <div className="bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+                    <Bot className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-white">Broker Messages</h4>
+                    <span className="text-[11px] text-slate-400">Encrypted direct desk</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsFloatingChatOpen(false)}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition cursor-pointer"
+                  aria-label="Close chat"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-[480px] overflow-y-auto">
+                <EncryptedChat embedded={true} />
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsFloatingChatOpen(true)}
+              className="flex items-center gap-2.5 px-4 py-3 min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-xl shadow-lg shadow-emerald-950/50 transition-colors cursor-pointer"
+              aria-label="Open broker chat"
+            >
+              <MessageSquareLock className="w-4 h-4 text-slate-950 shrink-0" />
+              <span className="text-xs whitespace-nowrap">Broker Chat</span>
+              {chatQuestionCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-slate-950 text-emerald-400 font-mono tabular-nums text-[11px] font-bold">
+                  {chatQuestionCount}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };
-
