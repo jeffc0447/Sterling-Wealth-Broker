@@ -226,16 +226,36 @@ export const phpApi = {
     return res.reachable ? res : null;
   },
 
-  // Verify user profile still exists on server (revokes access if deleted)
+  // Verify user profile still exists on server (revokes access if deleted) and fetch live tier approval state
   verifyUserSession: async (
     payload: { userId?: string; email?: string },
     token?: string | null
-  ): Promise<{ success?: boolean; exists: boolean; deleted?: boolean } | null> => {
-    const res = await apiRequest<{ exists: boolean; deleted?: boolean }>(
-      'auth.php?action=verify_session',
-      { method: 'POST', body: payload as Record<string, unknown>, token }
-    );
-    return res.reachable ? (res as { success?: boolean; exists: boolean; deleted?: boolean }) : null;
+  ): Promise<{
+    success?: boolean;
+    exists: boolean;
+    deleted?: boolean;
+    user?: Record<string, unknown> | null;
+    pendingUpgrade?: Record<string, unknown> | null;
+  } | null> => {
+    const res = await apiRequest<{
+      exists: boolean;
+      deleted?: boolean;
+      user?: Record<string, unknown> | null;
+      pendingUpgrade?: Record<string, unknown> | null;
+    }>('auth.php?action=verify_session', {
+      method: 'POST',
+      body: payload as Record<string, unknown>,
+      token,
+    });
+    return res.reachable
+      ? (res as {
+          success?: boolean;
+          exists: boolean;
+          deleted?: boolean;
+          user?: Record<string, unknown> | null;
+          pendingUpgrade?: Record<string, unknown> | null;
+        })
+      : null;
   },
 
   logoutSession: async () => {
@@ -420,6 +440,28 @@ export const phpApi = {
       method: 'DELETE',
       body: { subscriberId },
       token: adminToken,
+    }),
+
+  resubmitProof: async (
+    payload: {
+      subscriberId: string;
+      userId?: string;
+      email?: string;
+      fileName: string;
+      note?: string;
+    },
+    clientToken?: string | null
+  ) =>
+    apiRequest<{
+      subscriberId?: string;
+      proofAttachmentName?: string;
+      status?: string;
+      proofStatus?: string;
+      message?: string;
+    }>('subscribers.php?action=resubmit_proof', {
+      method: 'POST',
+      body: payload as unknown as Record<string, unknown>,
+      token: clientToken,
     }),
 
   updateLoanStatus: async (

@@ -270,9 +270,13 @@ switch ($action) {
             ':req_id' => $subscriberId,
         ]);
 
-        $stmtSubInfo = $pdo->prepare('SELECT id, email, name, request_id, requested_tier_name, membership_tier_name FROM membership_subscribers WHERE id = :id OR request_id = :req_id LIMIT 1');
+        $stmtSubInfo = $pdo->prepare('SELECT id, user_id, email, name, request_id, requested_tier_name, membership_tier_name FROM membership_subscribers WHERE id = :id OR request_id = :req_id LIMIT 1');
         $stmtSubInfo->execute([':id' => $subscriberId, ':req_id' => $subscriberId]);
         $subInfo = $stmtSubInfo->fetch();
+        if ($subInfo && !empty($subInfo['user_id'])) {
+            $pdo->prepare('UPDATE users SET membership_status = "PENDING_REVIEW" WHERE id = :uid AND membership_tier_id IS NULL')
+                ->execute([':uid' => $subInfo['user_id']]);
+        }
         if ($subInfo && !empty($subInfo['email'])) {
             EmailNotifier::dispatchEvent(
                 $pdo,
@@ -289,10 +293,14 @@ switch ($action) {
         }
 
         sendJson([
-            'syncedToDb'   => true,
-            'message'      => 'Subscriber tier request marked as rejected in cPanel MySQL.',
-            'subscriberId' => $subInfo['id'] ?? $subscriberId,
-            'verifiedAt'   => $now,
+            'syncedToDb'      => true,
+            'message'         => 'Subscriber tier request marked as rejected in cPanel MySQL.',
+            'subscriberId'    => $subInfo['id'] ?? $subscriberId,
+            'approvalStatus'  => 'REJECTED',
+            'paymentStatus'   => 'PAST_DUE',
+            'rejectionReason' => $reason,
+            'verifiedByAgent' => $agentName,
+            'verifiedAt'      => $now,
         ]);
         break;
 
@@ -440,11 +448,42 @@ switch ($action) {
     case 'resubmit_proof':
         requireMethod(['POST', 'PUT']);
         $subscriberId = trim((string)($input['subscriberId'] ?? ($_POST['subscriberId'] ?? '')));
+        $userId = trim((string)($input['userId'] ?? ($_POST['userId'] ?? '')));
+        $email = trim((string)($input['email'] ?? ($_POST['email'] ?? '')));
         $fileName = trim((string)($input['fileName'] ?? ($_POST['fileName'] ?? 'Updated_Wire_Receipt.pdf')));
-        $note = trim((string)($input['note'] ?? ($_POST['note'] ?? 'Client re-submitted official banking receipt copy.')));
+        $defaultAckNote = "Payment copy ({$fileName}) acknowledged. Your membership tier package is Pending & Under Review awaiting payment clearance from the Account Department.";
+        $rawNote = trim((string)($input['note'] ?? ($_POST['note'] ?? '')));
+        $note = $rawNote !== '' ? $rawNote : $defaultAckNote;
 
-        if ($subscriberId === '') {
-            sendError('subscriberId is required', 400);
+        if ($subscriberId === '' && $userId === '' && $email === '') {
+            sendError('subscriberId, userId, or email is required', 400);
+        }
+
+        $targetRow = null;
+        if ($subscriberId !== '') {
+            $stmtFind = $pdo->prepare('SELECT id, user_id FROM membership_subscribers WHERE id = :id OR request_id = :req_id LIMIT 1');
+            $stmtFind->execute([':id' => $subscriberId, ':req_id' => $subscriberId]);
+            $targetRow = $stmtFind->fetch() ?: null;
+        }
+        if (!$targetRow && ($userId !== '' || $email !== '')) {
+            $stmtFindFallback = $pdo->prepare('
+                SELECT id, user_id
+                FROM membership_subscribers
+                WHERE (:uid <> "" AND user_id = :uid2) OR (:email <> "" AND LOWER(email) = LOWER(:email2))
+                ORDER BY created_at DESC
+                LIMIT 1
+            ');
+            $stmtFindFallback->execute([
+                ':uid'    => $userId,
+                ':uid2'   => $userId,
+                ':email'  => $email,
+                ':email2' => $email,
+            ]);
+            $targetRow = $stmtFindFallback->fetch() ?: null;
+        }
+
+        if (!$targetRow) {
+            sendError('Membership tier request not found for payment copy attachment.', 404);
         }
 
         $stmt = $pdo->prepare('
@@ -453,18 +492,31 @@ switch ($action) {
                 payment_status = "PENDING",
                 proof_status = "RECEIPT_ATTACHED",
                 proof_attachment_name = :fname,
-                payment_receipt_note = :note
-            WHERE id = :id OR request_id = :req_id
+                payment_receipt_note = :note,
+                rejection_reason = NULL,
+                receipt_verified = 0
+            WHERE id = :id
         ');
 
         $stmt->execute([
-            ':fname'  => $fileName,
-            ':note'   => $note,
-            ':id'     => $subscriberId,
-            ':req_id' => $subscriberId,
+            ':fname' => $fileName,
+            ':note'  => $note,
+            ':id'    => $targetRow['id'],
         ]);
 
-        sendJson(['syncedToDb' => true, 'message' => 'Updated payment receipt received and queued for admin audit']);
+        if (!empty($targetRow['user_id'])) {
+            $pdo->prepare('UPDATE users SET membership_status = "PENDING_REVIEW" WHERE id = :uid AND membership_tier_id IS NULL')
+                ->execute([':uid' => $targetRow['user_id']]);
+        }
+
+        sendJson([
+            'syncedToDb'          => true,
+            'subscriberId'        => $targetRow['id'],
+            'proofAttachmentName' => $fileName,
+            'status'              => 'PENDING_VERIFICATION',
+            'proofStatus'         => 'RECEIPT_ATTACHED',
+            'message'             => $defaultAckNote,
+        ]);
         break;
 
     default:

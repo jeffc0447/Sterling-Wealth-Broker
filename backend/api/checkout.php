@@ -25,6 +25,10 @@ switch ($action) {
         $cardLast4 = $input['cardLast4'] ?? ($_POST['cardLast4'] ?? null);
         $cryptoDetails = $input['cryptoDetails'] ?? ($_POST['cryptoDetails'] ?? null);
         $wireProof = $input['wireProof'] ?? ($_POST['wireProof'] ?? null);
+        $rawProofAttachment = $input['proofAttachmentName'] ?? ($_POST['proofAttachmentName'] ?? null);
+        $resolvedProofFile = (is_array($wireProof) && !empty($wireProof['receiptFileName']))
+            ? trim((string)$wireProof['receiptFileName'])
+            : (is_string($rawProofAttachment) && trim($rawProofAttachment) !== '' ? trim($rawProofAttachment) : null);
 
         if (!$userId || $amount <= 0) {
             sendError('Invalid checkout request payload', 400);
@@ -106,13 +110,13 @@ switch ($action) {
                 membership_tier_name, requested_tier_id, requested_tier_name,
                 payment_status, approval_status, proof_status, proof_attachment_name, date_joined,
                 amount_paid, currency, payment_method, transaction_id,
-                billing_address_json, card_last4, assigned_care_agent, assigned_care_email, wire_proof_json
+                billing_address_json, card_last4, assigned_care_agent, assigned_care_email, payment_receipt_note, wire_proof_json
             ) VALUES (
                 :id, :uid, :name, :email, :req_id, :current_tier,
                 :current_tname, :req_tier, :req_tname,
                 "PENDING", "AWAITING_PAYMENT_VERIFICATION", :proof_status, :proof_file, :joined,
                 :amt, "USD", :method, :tx_id,
-                :billing, :card, "Jeffery Dean", "jeffery@accountant.com", :wire_json
+                :billing, :card, "Jeffery Dean", "jeffery@accountant.com", :receipt_note, :wire_json
             )
         ');
 
@@ -151,6 +155,10 @@ switch ($action) {
             $stmtMarkPending->execute([':uid' => $userId]);
         }
 
+        $receiptNote = $resolvedProofFile
+            ? "Payment copy ({$resolvedProofFile}) acknowledged. Your membership tier package is Pending & Under Review awaiting payment clearance from the Account Department."
+            : "Payment request initiated for {$tierName}. Please attach a copy of your payment slip for Account Department clearance review.";
+
         $stmtSub->execute([
             ':id'            => $subId,
             ':uid'           => $userId,
@@ -161,14 +169,15 @@ switch ($action) {
             ':current_tname' => $currentTierId ? ucfirst($currentTierId) : 'No Active Tier',
             ':req_tier'      => $tierId,
             ':req_tname'     => $tierName,
-            ':proof_status'  => $wireProof ? 'RECEIPT_ATTACHED' : 'AWAITING_PROOF',
-            ':proof_file'    => is_array($wireProof) ? ($wireProof['receiptFileName'] ?? null) : null,
+            ':proof_status'  => $resolvedProofFile ? 'RECEIPT_ATTACHED' : 'AWAITING_PROOF',
+            ':proof_file'    => $resolvedProofFile,
             ':joined'        => date('Y-m-d'),
             ':amt'           => $amount,
             ':method'        => $paymentMethod,
             ':tx_id'         => $txId,
             ':billing'       => json_encode($billingAddress),
             ':card'          => $cardLast4,
+            ':receipt_note'  => $receiptNote,
             ':wire_json'     => $wireProof ? json_encode($wireProof, JSON_UNESCAPED_UNICODE) : null,
         ]);
 

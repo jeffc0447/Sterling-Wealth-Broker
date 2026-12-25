@@ -141,7 +141,11 @@ export const PostPaymentConfirmationPage: React.FC = () => {
               </span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 shadow-sm shadow-amber-950/50">
                 <Clock className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-                <span>Status: Pending Verification</span>
+                <span>
+                  {pending?.proofStatus === 'RECEIPT_ATTACHED' || uploadedFileName || pending?.proofAttachmentName
+                    ? 'Pending & Under Review · Awaiting Account Dept. Clearance'
+                    : 'Status: Pending Verification'}
+                </span>
               </span>
             </div>
           </div>
@@ -196,18 +200,18 @@ export const PostPaymentConfirmationPage: React.FC = () => {
               <div>
                 <span className="text-[11px] font-mono uppercase tracking-widest text-amber-400 font-semibold block mb-1">
                   {pending?.proofStatus === 'RECEIPT_ATTACHED' || uploadedFileName || pending?.proofAttachmentName
-                    ? 'Proof of Payment Uploaded · Under Review'
+                    ? 'Payment Copy Acknowledged · Pending & Under Review'
                     : 'Action Required · Step 2 of 2'}
                 </span>
                 <h3 id="instruction-heading" className="text-lg sm:text-xl font-bold text-white tracking-tight">
                   {pending?.proofStatus === 'RECEIPT_ATTACHED' || uploadedFileName || pending?.proofAttachmentName
-                    ? 'Proof of Payment Under Review'
+                    ? 'Pending & Under Review — Awaiting Account Department Clearance'
                     : 'Attach a Copy of Your Payment Slip for Review'}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
                   {pending?.proofStatus === 'RECEIPT_ATTACHED' || uploadedFileName || pending?.proofAttachmentName
-                    ? `We have received your proof of payment (${uploadedFileName || pending?.proofAttachmentName}). Your payment slip is currently under review for bank clearance, and your assigned Customer Care Specialist (${careAgent}) will contact you shortly.`
-                    : `Your assigned Customer Care Specialist (${careAgent}) is awaiting your attached copy of proof of payment for bank clearance. Attach your payment slip below or email it directly to:`}
+                    ? `We acknowledge receipt of your attached payment copy (${uploadedFileName || pending?.proofAttachmentName}). Your membership tier package has been placed on Pending & Under Review, awaiting payment clearance from the Account Department.`
+                    : `Please attach a copy of your paid membership tier payment slip below (or email it directly) so the Account Department can review and clear your payment:`}
                 </p>
               </div>
 
@@ -285,7 +289,7 @@ export const PostPaymentConfirmationPage: React.FC = () => {
                       Attached: {uploadedFileName || pending?.proofAttachmentName}
                     </span>
                     <span className="text-[11px] text-emerald-400 font-sans font-medium">
-                      ✓ Under Review · Specialist Will Contact You
+                      ✓ Acknowledged · Awaiting Account Dept. Clearance
                     </span>
                   </div>
                 )}

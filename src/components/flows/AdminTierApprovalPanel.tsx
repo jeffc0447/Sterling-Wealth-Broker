@@ -209,7 +209,7 @@ export const AdminTierApprovalPanel: React.FC = () => {
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            Receipt Attached
+            Receipt Attached · Awaiting Clearance
           </span>
         );
       case 'EMAILED_TO_CARE':

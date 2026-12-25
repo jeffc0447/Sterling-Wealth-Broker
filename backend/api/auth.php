@@ -201,14 +201,10 @@ switch ($action) {
         $hashed_password = password_hash($password, PASSWORD_DEFAULT);
         $memberSince = date('Y-m-d');
         $renewalDate = date('Y-m-d', strtotime('+1 year'));
-        $assignedTier = $chosenTier !== null ? $chosenTier : 'gold';
         $billingAddressJson = isset($input['billingAddress']) && is_array($input['billingAddress'])
             ? json_encode($input['billingAddress'], JSON_UNESCAPED_UNICODE)
             : null;
 
-        $stmtTierDefault = $pdo->prepare('SELECT id, name, price FROM membership_tiers WHERE id = :tid LIMIT 1');
-        $stmtTierDefault->execute([':tid' => $assignedTier]);
-        $defaultTierRow = $stmtTierDefault->fetch();
         $tierNames = [
             'silver'   => 'Silver Access',
             'gold'     => 'Gold Executive',
@@ -221,8 +217,18 @@ switch ($action) {
             'platinum' => 3850.00,
             'diamond'  => 8900.00,
         ];
-        $assignedTierName = $defaultTierRow['name'] ?? ($tierNames[$assignedTier] ?? 'Gold Executive');
-        $assignedTierPrice = isset($defaultTierRow['price']) ? floatval($defaultTierRow['price']) : ($tierPrices[$assignedTier] ?? 1450.00);
+
+        $chosenTierName = null;
+        $chosenTierPrice = 0.00;
+        if ($chosenTier !== null) {
+            $stmtTierDefault = $pdo->prepare('SELECT id, name, price FROM membership_tiers WHERE id = :tid LIMIT 1');
+            $stmtTierDefault->execute([':tid' => $chosenTier]);
+            $defaultTierRow = $stmtTierDefault->fetch();
+            $chosenTierName = $defaultTierRow['name'] ?? ($tierNames[$chosenTier] ?? ucfirst($chosenTier));
+            $chosenTierPrice = isset($defaultTierRow['price']) ? floatval($defaultTierRow['price']) : ($tierPrices[$chosenTier] ?? 0.00);
+        }
+
+        $initialMembershipStatus = $chosenTier !== null ? 'PENDING_REVIEW' : 'UNASSIGNED';
 
         $stmtInsert = $pdo->prepare('
             INSERT INTO users (
@@ -230,9 +236,9 @@ switch ($action) {
                 membership_status, member_since, renewal_date, kyc_status,
                 assigned_broker, broker_direct_line, two_factor_enabled, total_active_capital, billing_address_json
             ) VALUES (
-                :id, :name, :email, :phone, :company, :pass, :tier_id,
-                "ACTIVE", :since, :renewal, "VERIFIED",
-                "Julian Mercer (Managing Director)", "+1 (800) 555-4921", 1, 250000.00, :billing
+                :id, :name, :email, :phone, :company, :pass, NULL,
+                :mstatus, :since, :renewal, "IN_REVIEW",
+                "Julian Mercer (Managing Director)", "+1 (800) 555-4921", 1, 0.00, :billing
             )
         ');
 
@@ -243,7 +249,7 @@ switch ($action) {
             ':phone'   => $phone,
             ':company' => $company,
             ':pass'    => $hashed_password,
-            ':tier_id' => $assignedTier,
+            ':mstatus' => $initialMembershipStatus,
             ':since'   => $memberSince,
             ':renewal' => $renewalDate,
             ':billing' => $billingAddressJson,
@@ -265,11 +271,11 @@ switch ($action) {
                 'email'         => $email,
                 'phone'         => $phone,
                 'company'       => $company,
-                'selectedTier'  => $assignedTier,
+                'selectedTier'  => $chosenTier,
                 'desiredAmount' => $desiredAmount,
                 'loanPurpose'   => $loanReason,
                 'creditScore'   => $creditScore,
-                'status'        => 'APPROVED',
+                'status'        => 'PENDING',
             ]);
             $dossierJson = json_encode($dossierPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -281,13 +287,13 @@ switch ($action) {
                         email_verified, otp_code, dossier_json
                     ) VALUES (
                         :id, :uid, :fname, :email, :phone, :company, :tier,
-                        :damt, :purpose, :cscore, :sdate, "APPROVED", :notes,
+                        :damt, :purpose, :cscore, :sdate, "PENDING", :notes,
                         :everified, :otp, :dossier
                     )
                     ON DUPLICATE KEY UPDATE
                         user_id = VALUES(user_id),
                         selected_tier = VALUES(selected_tier),
-                        status = "APPROVED",
+                        status = "PENDING",
                         dossier_json = VALUES(dossier_json)
                 ');
                 $stmtReg->execute([
@@ -297,12 +303,12 @@ switch ($action) {
                     ':email'     => $email,
                     ':phone'     => $phone,
                     ':company'   => $company,
-                    ':tier'      => $assignedTier,
+                    ':tier'      => $chosenTier,
                     ':damt'      => $desiredAmount,
                     ':purpose'   => $loanReason,
                     ':cscore'    => $creditScore,
                     ':sdate'     => date('Y-m-d H:i:s'),
-                    ':notes'     => 'KYC dossier automatically approved and activated by system.',
+                    ':notes'     => 'KYC dossier submitted. Awaiting manual review and Tier Approval Queue decision from Admin Panel.',
                     ':everified' => $emailVerified,
                     ':otp'       => $otpCode,
                     ':dossier'   => $dossierJson,
@@ -320,7 +326,7 @@ switch ($action) {
                         upload_date, status, encryption_hash
                     ) VALUES (
                         :id, :uid, "GOVERNMENT_ID", :title, :fname, :fsize, :mime,
-                        :udate, "VERIFIED", :hash
+                        :udate, "PENDING_REVIEW", :hash
                     )
                 ');
                 $stmtDoc->execute([
@@ -336,43 +342,62 @@ switch ($action) {
             }
         }
 
-        // Automatically create active approved membership subscription record
-        $subId = 'sub-' . bin2hex(random_bytes(4));
-        $reqId = 'REQ-' . rand(1000, 9999) . '-MEMB';
-        $txRef = 'AUTO-APPROVED-' . strtoupper(bin2hex(random_bytes(3)));
-
-        $stmtStageSub = $pdo->prepare('
-            INSERT INTO membership_subscribers (
-                id, user_id, name, email, phone, company, request_id,
-                membership_tier_id, membership_tier_name, requested_tier_id, requested_tier_name,
-                payment_status, approval_status, proof_status, date_joined,
-                amount_paid, currency, payment_method, transaction_id,
-                assigned_care_agent, assigned_care_email, payment_receipt_note, receipt_verified, verified_by_agent
-            ) VALUES (
-                :id, :uid, :name, :email, :phone, :company, :req_id,
-                :tier_id, :tier_name, :tier_id, :tier_name,
-                "ACTIVE", "APPROVED", "RECEIPT_ATTACHED", :joined,
-                :amt, "USD", "WIRE_TRANSFER", :tx_id,
-                "Jeffery Dean", "jeffery@accountant.com",
-                "Automatically approved & activated by system upon registration.", 1, "System Auto-Approval Desk"
-            )
-        ');
-        $stmtStageSub->execute([
-            ':id'        => $subId,
-            ':uid'       => $userId,
-            ':name'      => $name,
-            ':email'     => $email,
-            ':phone'     => $phone,
-            ':company'   => $company,
-            ':req_id'    => $reqId,
-            ':tier_id'   => $assignedTier,
-            ':tier_name' => $assignedTierName,
-            ':joined'    => $memberSince,
-            ':amt'       => $assignedTierPrice,
-            ':tx_id'     => $txRef,
-        ]);
-
+        // Stage membership request for manual approval in Admin Panel Tier Approval Queue (never auto-approved)
         $pendingUpgrade = null;
+        if ($chosenTier !== null) {
+            $subId = 'sub-' . bin2hex(random_bytes(4));
+            $reqId = 'REQ-' . rand(1000, 9999) . '-MEMB';
+            $txRef = 'TIER-REQ-' . strtoupper(bin2hex(random_bytes(3)));
+            $stageNote = "Membership tier {$chosenTierName} selected upon registration. Pending manual approval or decline from the Tier Approval Queue in the Admin Panel.";
+
+            $stmtStageSub = $pdo->prepare('
+                INSERT INTO membership_subscribers (
+                    id, user_id, name, email, phone, company, request_id,
+                    membership_tier_id, membership_tier_name, requested_tier_id, requested_tier_name,
+                    payment_status, approval_status, proof_status, date_joined,
+                    amount_paid, currency, payment_method, transaction_id,
+                    assigned_care_agent, assigned_care_email, payment_receipt_note, receipt_verified, verified_by_agent
+                ) VALUES (
+                    :id, :uid, :name, :email, :phone, :company, :req_id,
+                    NULL, "No Active Tier", :req_tier, :req_tname,
+                    "PENDING", "AWAITING_PAYMENT_VERIFICATION", "AWAITING_PROOF", :joined,
+                    :amt, "USD", "WIRE_TRANSFER", :tx_id,
+                    "Jeffery Dean", "jeffery@accountant.com",
+                    :note, 0, NULL
+                )
+            ');
+            $stmtStageSub->execute([
+                ':id'        => $subId,
+                ':uid'       => $userId,
+                ':name'      => $name,
+                ':email'     => $email,
+                ':phone'     => $phone,
+                ':company'   => $company,
+                ':req_id'    => $reqId,
+                ':req_tier'  => $chosenTier,
+                ':req_tname' => $chosenTierName,
+                ':joined'    => $memberSince,
+                ':amt'       => $chosenTierPrice,
+                ':tx_id'     => $txRef,
+                ':note'      => $stageNote,
+            ]);
+
+            $pendingUpgrade = [
+                'id'                => $subId,
+                'requestId'         => $reqId,
+                'requestedTierId'   => $chosenTier,
+                'requestedTierName' => $chosenTierName,
+                'requestedAmount'   => $chosenTierPrice,
+                'requestedAt'       => date('M j, Y · g:i A'),
+                'paymentMethod'     => 'WIRE_TRANSFER',
+                'transactionId'     => $txRef,
+                'status'            => 'PENDING_VERIFICATION',
+                'proofStatus'       => 'AWAITING_PROOF',
+                'assignedCareAgent' => 'Jeffery Dean',
+                'assignedCareEmail' => 'jeffery@accountant.com',
+                'receiptNote'       => $stageNote,
+            ];
+        }
 
         // Fetch newly created user
         $stmtUser = $pdo->prepare('SELECT id, name, email, phone, company, membership_tier_id, membership_status, member_since, renewal_date, kyc_status, assigned_broker, broker_direct_line FROM users WHERE id = :id');
@@ -396,7 +421,7 @@ switch ($action) {
             [
                 'registrationId' => $userId,
                 'tierName'       => $chosenTier !== null
-                    ? "{$assignedTierName} (Activated)"
+                    ? "{$chosenTierName} (Pending Manual Approval)"
                     : 'No Tier Selected Yet (Choose After Sign-Up)',
             ],
             $userId
@@ -451,25 +476,91 @@ switch ($action) {
             sendJson(['exists' => false, 'deleted' => true]);
         }
 
-        $found = false;
+        $userRow = null;
         if ($userId !== '') {
-            $stmt = $pdo->prepare('SELECT id FROM users WHERE id = :id LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, name, email, membership_tier_id, membership_status, member_since, renewal_date, kyc_status, assigned_broker, broker_direct_line FROM users WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $userId]);
-            $found = (bool)$stmt->fetch();
+            $userRow = $stmt->fetch() ?: null;
         }
-        if (!$found && $email !== '') {
-            $stmtEmail = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+        if (!$userRow && $email !== '') {
+            $stmtEmail = $pdo->prepare('SELECT id, name, email, membership_tier_id, membership_status, member_since, renewal_date, kyc_status, assigned_broker, broker_direct_line FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
             $stmtEmail->execute([':email' => $email]);
-            $found = (bool)$stmtEmail->fetch();
+            $userRow = $stmtEmail->fetch() ?: null;
         }
 
-        if (!$found) {
+        if (!$userRow) {
             clearSessionCookie('swb_client_session');
+            sendJson([
+                'exists'  => false,
+                'deleted' => true,
+            ]);
+        }
+
+        // Fetch latest membership_subscribers row so admin Tier Approval Queue changes sync live
+        $stmtSub = $pdo->prepare('
+            SELECT *
+            FROM membership_subscribers
+            WHERE user_id = :uid OR LOWER(email) = LOWER(:email)
+            ORDER BY created_at DESC
+            LIMIT 1
+        ');
+        $stmtSub->execute([
+            ':uid'   => $userRow['id'],
+            ':email' => $userRow['email'],
+        ]);
+        $latestSub = $stmtSub->fetch() ?: null;
+
+        $pendingUpgrade = null;
+        if ($latestSub) {
+            $approvalStatus = strtoupper(trim((string)($latestSub['approval_status'] ?? '')));
+            $paymentStatus = strtoupper(trim((string)($latestSub['payment_status'] ?? '')));
+            $isPending = ($approvalStatus === 'AWAITING_PAYMENT_VERIFICATION' || $approvalStatus === 'PENDING' || ($paymentStatus === 'PENDING' && $approvalStatus !== 'APPROVED' && $approvalStatus !== 'REJECTED'));
+            $isRejected = ($approvalStatus === 'REJECTED' || $paymentStatus === 'PAST_DUE');
+
+            if ($isPending || $isRejected) {
+                $wireProof = null;
+                if (!empty($latestSub['wire_proof_json'])) {
+                    $decodedWire = json_decode((string)$latestSub['wire_proof_json'], true);
+                    if (is_array($decodedWire)) {
+                        $wireProof = $decodedWire;
+                    }
+                }
+                $billingAddr = null;
+                if (!empty($latestSub['billing_address_json'])) {
+                    $decodedAddr = json_decode((string)$latestSub['billing_address_json'], true);
+                    if (is_array($decodedAddr)) {
+                        $billingAddr = $decodedAddr;
+                    }
+                }
+                $pendingUpgrade = [
+                    'id'                  => $latestSub['id'],
+                    'requestId'           => $latestSub['request_id'] ?: $latestSub['id'],
+                    'requestedTierId'     => $latestSub['requested_tier_id'] ?: ($latestSub['membership_tier_id'] ?: null),
+                    'requestedTierName'   => $latestSub['requested_tier_name'] ?: ($latestSub['membership_tier_name'] ?: 'Requested Tier'),
+                    'requestedAmount'     => isset($latestSub['amount_paid']) ? floatval($latestSub['amount_paid']) : 0,
+                    'requestedAt'         => $latestSub['date_joined'] ?: date('M j, Y'),
+                    'paymentMethod'       => $latestSub['payment_method'] ?: 'WIRE_TRANSFER',
+                    'transactionId'       => $latestSub['transaction_id'] ?: ($latestSub['request_id'] ?: $latestSub['id']),
+                    'status'              => $isRejected ? 'REJECTED' : 'PENDING_VERIFICATION',
+                    'proofStatus'         => $latestSub['proof_status'] ?: 'AWAITING_PROOF',
+                    'proofAttachmentName' => $latestSub['proof_attachment_name'] ?: null,
+                    'assignedCareAgent'   => $latestSub['assigned_care_agent'] ?: 'Jeffery Dean',
+                    'assignedCareEmail'   => $latestSub['assigned_care_email'] ?: 'jeffery@accountant.com',
+                    'receiptNote'         => $latestSub['payment_receipt_note'] ?: null,
+                    'rejectionReason'     => $latestSub['rejection_reason'] ?: null,
+                    'reviewedByAgent'     => $latestSub['verified_by_agent'] ?: null,
+                    'reviewedAt'          => $latestSub['verified_at'] ?: null,
+                    'wireProof'           => $wireProof,
+                    'billingAddress'      => $billingAddr,
+                ];
+            }
         }
 
         sendJson([
-            'exists'  => $found,
-            'deleted' => !$found,
+            'exists'         => true,
+            'deleted'        => false,
+            'user'           => $userRow,
+            'pendingUpgrade' => $pendingUpgrade,
         ]);
         break;
 

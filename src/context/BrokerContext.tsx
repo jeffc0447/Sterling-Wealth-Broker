@@ -1593,46 +1593,48 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       : null;
 
-    const activeTier = selectedTierObj || tiers.find((t) => t.id === 'gold') || tiers[0];
-    const nextYear = new Date(now);
-    nextYear.setFullYear(now.getFullYear() + 1);
+    const pendingSub: MembershipSubscriber | null = selectedTierObj
+      ? {
+          id: `sub-${userId}`,
+          userId,
+          name: name.trim() || 'New Member',
+          email: getDomainEmail(cleanEmail, 'member', siteBranding.domainName),
+          company: company?.trim() || 'Private Client',
+          requestId: reqId,
+          membershipTierId: null,
+          membershipTierName: 'No Active Tier',
+          requestedTierId: selectedTierObj.id,
+          requestedTierName: selectedTierObj.name,
+          paymentStatus: 'PENDING',
+          approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
+          proofStatus: 'AWAITING_PROOF',
+          dateJoined: dateFormatted,
+          amountPaid: selectedTierObj.price,
+          currency: 'USD',
+          paymentMethod: 'WIRE_TRANSFER',
+          transactionId: reqId,
+          billingAddress: currentUser.billingAddress || {
+            streetAddress: 'Pending Address Verification',
+            city: 'New York',
+            state: 'NY',
+            zipCode: '10001',
+            country: 'United States',
+          },
+          assignedBroker: selectedTierObj.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
+          assignedCareAgent: supportConfig.agentName,
+          assignedCareEmail: supportConfig.agentEmail,
+          receiptVerified: false,
+          paymentReceiptNote: `Membership package "${selectedTierObj.name}" selected upon registration. Pending manual approval or decline from the Tier Approval Queue in the Admin Panel.`,
+        }
+      : null;
 
-    const activeSub: MembershipSubscriber = {
-      id: `sub-${userId}`,
-      userId,
-      name: name.trim() || 'New Member',
-      email: getDomainEmail(cleanEmail, 'member', siteBranding.domainName),
-      company: company?.trim() || 'Private Client',
-      requestId: reqId,
-      membershipTierId: activeTier.id,
-      membershipTierName: activeTier.name,
-      requestedTierId: activeTier.id,
-      requestedTierName: activeTier.name,
-      paymentStatus: 'ACTIVE',
-      approvalStatus: 'APPROVED',
-      proofStatus: 'RECEIPT_ATTACHED',
-      dateJoined: dateFormatted,
-      amountPaid: activeTier.price,
-      currency: 'USD',
-      paymentMethod: 'WIRE_TRANSFER',
-      transactionId: reqId,
-      billingAddress: currentUser.billingAddress || {
-        streetAddress: 'Verified Address',
-        city: 'New York',
-        state: 'NY',
-        zipCode: '10001',
-        country: 'United States',
-      },
-      lastRenewalDate: dateFormatted,
-      nextBillingDate: nextYear.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      assignedBroker: activeTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
-      assignedCareAgent: supportConfig.agentName,
-      assignedCareEmail: supportConfig.agentEmail,
-      receiptVerified: true,
-      verifiedByAgent: 'System Auto-Approval Desk',
-      paymentReceiptNote: `Automatically approved and activated by system upon registration.`,
-    };
-    setSubscribers((prev) => [activeSub, ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower)]);
+    if (pendingSub) {
+      setSubscribers((prev) => {
+        const next = [pendingSub, ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower)];
+        broadcastSync({ subscribers: next });
+        return next;
+      });
+    }
 
     const updatedUser: UserProfile = {
       ...UNAUTHENTICATED_CLIENT_USER,
@@ -1640,15 +1642,14 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       name: name.trim() || 'New Member',
       email: getDomainEmail(cleanEmail, 'member', siteBranding.domainName),
       company: company?.trim() || 'Private Client',
-      membershipTierId: activeTier.id,
-      membershipStatus: 'ACTIVE',
-      kycStatus: 'VERIFIED',
+      membershipTierId: null,
+      membershipStatus: selectedTierObj ? 'PENDING_REVIEW' : 'UNASSIGNED',
+      kycStatus: 'IN_REVIEW',
       memberSince: now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      renewalDate: nextYear.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
       twoFactorEnabled: true,
-      totalActiveCapital: activeTier.maxLoanLimit || 250000,
-      assignedBroker: activeTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
-      pendingUpgrade: null,
+      totalActiveCapital: 0,
+      assignedBroker: selectedTierObj?.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
+      pendingUpgrade: pendingUpgradePayload,
     };
     setCurrentUser(updatedUser);
     localStorage.setItem(`${STORAGE_KEY}_user`, JSON.stringify(updatedUser));
@@ -2014,12 +2015,16 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       paymentReceiptNote: `Client selected ${targetTier.name} from Client Dashboard. Awaiting manual review & approval by Customer Care Support in Admin Panel.`,
     };
 
-    setSubscribers((prev) => [
-      pendingSub,
-      ...prev.filter(
-        (s) => s.userId !== currentUser.id && s.email.toLowerCase() !== currentUser.email.toLowerCase()
-      ),
-    ]);
+    setSubscribers((prev) => {
+      const next = [
+        pendingSub,
+        ...prev.filter(
+          (s) => s.userId !== currentUser.id && s.email.toLowerCase() !== currentUser.email.toLowerCase()
+        ),
+      ];
+      broadcastSync({ subscribers: next });
+      return next;
+    });
 
     setCurrentUser((prev) => ({
       ...prev,
@@ -2225,6 +2230,125 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     localStorage.setItem(`${STORAGE_KEY}_client_accounts`, JSON.stringify(registeredClientAccounts));
   }, [registeredClientAccounts]);
 
+  const broadcastSync = (payload: Record<string, unknown>) => {
+    try {
+      const channel = new BroadcastChannel('sterling_wealth_broker_sync');
+      channel.postMessage({ type: 'STATE_UPDATE', payload });
+      channel.close();
+    } catch {
+      // ignore
+    }
+  };
+
+  const reconcileUserFromSubscribers = (prevUser: UserProfile, incomingSubs: MembershipSubscriber[]): UserProfile => {
+    if (!prevUser.email) return prevUser;
+    const lowerEmail = prevUser.email.toLowerCase();
+    const matched = incomingSubs.find(
+      (s) => (s.userId && s.userId === prevUser.id) || (s.email && s.email.toLowerCase() === lowerEmail)
+    );
+    if (!matched) return prevUser;
+
+    const approval = (matched.approvalStatus || '').toUpperCase();
+    const payment = (matched.paymentStatus || '').toUpperCase();
+
+    if (approval === 'APPROVED' || (payment === 'ACTIVE' && !matched.requestedTierId)) {
+      const approvedTierId = (matched.membershipTierId || prevUser.membershipTierId) as MembershipTierId | null;
+      const tierChanged = approvedTierId !== prevUser.membershipTierId;
+      const statusChanged = prevUser.membershipStatus !== 'ACTIVE';
+      const pendingChanged = prevUser.pendingUpgrade !== null && prevUser.pendingUpgrade !== undefined;
+      if (!tierChanged && !statusChanged && !pendingChanged) return prevUser;
+      const matchedTierObj = approvedTierId ? tiers.find((t) => t.id === approvedTierId) : null;
+      return {
+        ...prevUser,
+        membershipTierId: approvedTierId,
+        membershipStatus: 'ACTIVE',
+        totalActiveCapital: matchedTierObj ? matchedTierObj.maxLoanLimit : prevUser.totalActiveCapital,
+        renewalDate: matched.nextBillingDate || prevUser.renewalDate,
+        pendingUpgrade: null,
+      };
+    }
+
+    if (approval === 'REJECTED' || payment === 'PAST_DUE') {
+      const nextStatus = 'REJECTED' as const;
+      const nextMembershipStatus = prevUser.membershipTierId ? prevUser.membershipStatus : 'PENDING_REVIEW';
+      const nextPending = {
+        id: prevUser.pendingUpgrade?.id || matched.id,
+        requestId: matched.requestId || prevUser.pendingUpgrade?.requestId || matched.id,
+        requestedTierId: (matched.requestedTierId || prevUser.pendingUpgrade?.requestedTierId || matched.membershipTierId) as MembershipTierId,
+        requestedTierName: matched.requestedTierName || prevUser.pendingUpgrade?.requestedTierName || matched.membershipTierName,
+        requestedAmount: matched.amountPaid || prevUser.pendingUpgrade?.requestedAmount || 0,
+        requestedAt: matched.dateJoined || prevUser.pendingUpgrade?.requestedAt || '',
+        paymentMethod: matched.paymentMethod || prevUser.pendingUpgrade?.paymentMethod || 'WIRE_TRANSFER',
+        transactionId: matched.transactionId || prevUser.pendingUpgrade?.transactionId || matched.id,
+        status: nextStatus,
+        proofStatus: matched.proofStatus || prevUser.pendingUpgrade?.proofStatus || 'AWAITING_PROOF',
+        proofAttachmentName: matched.proofAttachmentName || prevUser.pendingUpgrade?.proofAttachmentName,
+        assignedCareAgent: matched.assignedCareAgent || prevUser.pendingUpgrade?.assignedCareAgent || supportConfig.agentName,
+        assignedCareEmail: matched.assignedCareEmail || prevUser.pendingUpgrade?.assignedCareEmail || supportConfig.agentEmail,
+        receiptNote: matched.paymentReceiptNote || matched.rejectionReason || prevUser.pendingUpgrade?.receiptNote,
+        rejectionReason: matched.rejectionReason || matched.paymentReceiptNote || 'Payment verification unsuccessful.',
+        reviewedByAgent: matched.verifiedByAgent || prevUser.pendingUpgrade?.reviewedByAgent,
+        reviewedAt: matched.verifiedAt || prevUser.pendingUpgrade?.reviewedAt,
+        billingAddress: matched.billingAddress || prevUser.pendingUpgrade?.billingAddress || prevUser.billingAddress,
+        wireProof: matched.wireProof || prevUser.pendingUpgrade?.wireProof,
+      };
+      if (
+        prevUser.pendingUpgrade?.status === nextStatus &&
+        prevUser.pendingUpgrade?.rejectionReason === nextPending.rejectionReason &&
+        prevUser.pendingUpgrade?.reviewedAt === nextPending.reviewedAt &&
+        prevUser.membershipStatus === nextMembershipStatus
+      ) {
+        return prevUser;
+      }
+      return {
+        ...prevUser,
+        membershipStatus: nextMembershipStatus,
+        pendingUpgrade: nextPending,
+      };
+    }
+
+    if (approval === 'AWAITING_PAYMENT_VERIFICATION' || approval === 'PENDING' || payment === 'PENDING') {
+      const nextMembershipStatus = prevUser.membershipTierId ? prevUser.membershipStatus : 'PENDING_REVIEW';
+      const nextPending = {
+        id: prevUser.pendingUpgrade?.id || matched.id,
+        requestId: matched.requestId || prevUser.pendingUpgrade?.requestId || matched.id,
+        requestedTierId: (matched.requestedTierId || prevUser.pendingUpgrade?.requestedTierId || matched.membershipTierId) as MembershipTierId,
+        requestedTierName: matched.requestedTierName || prevUser.pendingUpgrade?.requestedTierName || matched.membershipTierName,
+        requestedAmount: matched.amountPaid || prevUser.pendingUpgrade?.requestedAmount || 0,
+        requestedAt: matched.dateJoined || prevUser.pendingUpgrade?.requestedAt || '',
+        paymentMethod: matched.paymentMethod || prevUser.pendingUpgrade?.paymentMethod || 'WIRE_TRANSFER',
+        transactionId: matched.transactionId || prevUser.pendingUpgrade?.transactionId || matched.id,
+        status: 'PENDING_VERIFICATION' as const,
+        proofStatus: matched.proofStatus || prevUser.pendingUpgrade?.proofStatus || 'AWAITING_PROOF',
+        proofAttachmentName: matched.proofAttachmentName || prevUser.pendingUpgrade?.proofAttachmentName,
+        assignedCareAgent: matched.assignedCareAgent || prevUser.pendingUpgrade?.assignedCareAgent || supportConfig.agentName,
+        assignedCareEmail: matched.assignedCareEmail || prevUser.pendingUpgrade?.assignedCareEmail || supportConfig.agentEmail,
+        receiptNote: matched.paymentReceiptNote || prevUser.pendingUpgrade?.receiptNote,
+        rejectionReason: undefined,
+        reviewedByAgent: matched.verifiedByAgent || prevUser.pendingUpgrade?.reviewedByAgent,
+        reviewedAt: matched.verifiedAt || prevUser.pendingUpgrade?.reviewedAt,
+        billingAddress: matched.billingAddress || prevUser.pendingUpgrade?.billingAddress || prevUser.billingAddress,
+        wireProof: matched.wireProof || prevUser.pendingUpgrade?.wireProof,
+      };
+      if (
+        prevUser.pendingUpgrade?.status === 'PENDING_VERIFICATION' &&
+        prevUser.pendingUpgrade?.proofStatus === nextPending.proofStatus &&
+        prevUser.pendingUpgrade?.proofAttachmentName === nextPending.proofAttachmentName &&
+        prevUser.pendingUpgrade?.receiptNote === nextPending.receiptNote &&
+        prevUser.membershipStatus === nextMembershipStatus
+      ) {
+        return prevUser;
+      }
+      return {
+        ...prevUser,
+        membershipStatus: nextMembershipStatus,
+        pendingUpgrade: nextPending,
+      };
+    }
+
+    return prevUser;
+  };
+
   // Broadcast Channel & Storage Event Cross-Device / Cross-Tab Synchronization
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
@@ -2234,7 +2358,11 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const { type, payload } = event.data || {};
         if (type === 'STATE_UPDATE' && payload) {
           if (payload.tiers) setTiers(payload.tiers);
-          if (payload.subscribers) setSubscribers(payload.subscribers);
+          if (payload.subscribers) {
+            const incomingSubs = payload.subscribers as MembershipSubscriber[];
+            setSubscribers(incomingSubs);
+            setCurrentUser((prev) => reconcileUserFromSubscribers(prev, incomingSubs));
+          }
           if (payload.homepageCMS) setHomepageCMS(payload.homepageCMS);
           if (payload.siteBranding) setSiteBranding(payload.siteBranding);
           if (payload.supportConfig) setSupportConfig(payload.supportConfig);
@@ -2251,7 +2379,11 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!e.key || !e.newValue) return;
       try {
         if (e.key === `${STORAGE_KEY}_tiers`) setTiers(JSON.parse(e.newValue));
-        if (e.key === `${STORAGE_KEY}_subscribers`) setSubscribers(JSON.parse(e.newValue));
+        if (e.key === `${STORAGE_KEY}_subscribers`) {
+          const incomingSubs = JSON.parse(e.newValue) as MembershipSubscriber[];
+          setSubscribers(incomingSubs);
+          setCurrentUser((prev) => reconcileUserFromSubscribers(prev, incomingSubs));
+        }
         if (e.key === `${STORAGE_KEY}_homepage_cms`) setHomepageCMS(JSON.parse(e.newValue));
         if (e.key === `${STORAGE_KEY}_site_branding`) setSiteBranding(JSON.parse(e.newValue));
         if (e.key === `${STORAGE_KEY}_support_config`) setSupportConfig(JSON.parse(e.newValue));
@@ -2311,25 +2443,66 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     registeredClientAccounts,
   ]);
 
-  // Server Session Verification: if live PHP backend confirms user was deleted from MySQL, revoke access immediately
+  // Server Session Verification & Live Tier Sync: revokes deleted profiles AND pulls real-time admin approve/decline decisions
   useEffect(() => {
     if (!isClientAuthenticated || !currentUser.email) return;
     let cancelled = false;
-    phpApi
-      .verifyUserSession({ userId: currentUser.id, email: currentUser.email }, clientAuthToken)
-      .then((res) => {
-        if (cancelled || !res) return;
-        if (res.exists === false || res.deleted === true) {
-          revokeDeletedClientSession(
-            currentUser.email,
-            currentUser.id,
-            'Your profile has been deleted from the server by an administrator. Create a new membership account to access the dashboard again.'
-          );
-        }
-      })
-      .catch(() => {});
+
+    const syncSessionAndTier = () => {
+      phpApi
+        .verifyUserSession({ userId: currentUser.id, email: currentUser.email }, clientAuthToken)
+        .then((res) => {
+          if (cancelled || !res) return;
+          if (res.exists === false || res.deleted === true) {
+            revokeDeletedClientSession(
+              currentUser.email,
+              currentUser.id,
+              'Your profile has been deleted from the server by an administrator. Create a new membership account to access the dashboard again.'
+            );
+            return;
+          }
+
+          if (res.user && typeof res.user === 'object') {
+            const liveUser = res.user as Record<string, unknown>;
+            const liveTierId = (liveUser.membership_tier_id as MembershipTierId | null | undefined) ?? null;
+            const liveStatus = (liveUser.membership_status as UserProfile['membershipStatus'] | undefined);
+            const liveRenewal = typeof liveUser.renewal_date === 'string' && liveUser.renewal_date ? liveUser.renewal_date : undefined;
+            const liveKyc = liveUser.kyc_status as UserProfile['kycStatus'] | undefined;
+            const livePending = (res.pendingUpgrade === null
+              ? null
+              : (res.pendingUpgrade as unknown as UserProfile['pendingUpgrade'])) as UserProfile['pendingUpgrade'];
+
+            setCurrentUser((prev) => {
+              const tierChanged = prev.membershipTierId !== liveTierId;
+              const statusChanged = liveStatus !== undefined && prev.membershipStatus !== liveStatus;
+              const kycChanged = liveKyc !== undefined && prev.kycStatus !== liveKyc;
+              const renewalChanged = liveRenewal !== undefined && liveTierId !== null && prev.renewalDate !== liveRenewal;
+              const prevPendingKey = JSON.stringify(prev.pendingUpgrade || null);
+              const nextPendingKey = JSON.stringify(res.pendingUpgrade === undefined ? (prev.pendingUpgrade || null) : (livePending || null));
+              if (!tierChanged && !statusChanged && !kycChanged && !renewalChanged && prevPendingKey === nextPendingKey) {
+                return prev;
+              }
+              const matchedTierObj = liveTierId ? tiers.find((t) => t.id === liveTierId) : null;
+              return {
+                ...prev,
+                membershipTierId: liveTierId,
+                membershipStatus: liveStatus ?? prev.membershipStatus,
+                kycStatus: liveKyc ?? prev.kycStatus,
+                renewalDate: liveRenewal && liveTierId ? liveRenewal : prev.renewalDate,
+                totalActiveCapital: matchedTierObj ? matchedTierObj.maxLoanLimit : prev.totalActiveCapital,
+                pendingUpgrade: res.pendingUpgrade === undefined ? prev.pendingUpgrade : livePending,
+              };
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncSessionAndTier();
+    const interval = window.setInterval(syncSessionAndTier, 5000);
     return () => {
       cancelled = true;
+      window.clearInterval(interval);
     };
   }, [isClientAuthenticated, currentView, portalTab, currentUser.id, currentUser.email, clientAuthToken]);
 
@@ -2449,14 +2622,12 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ? tiers.find((t) => t.id === data.selectedTierId) || null
       : null;
 
-    const activeTier = chosenTier || tiers.find((t) => t.id === 'gold') || tiers[0];
-
     const newApp: RegistrationApplication = {
       ...data,
-      selectedTierId: activeTier.id,
-      selectedTierName: activeTier.name,
+      selectedTierId: chosenTier ? chosenTier.id : null,
+      selectedTierName: chosenTier ? chosenTier.name : 'No Tier Selected Yet',
       id: regId,
-      status: 'APPROVED',
+      status: 'PENDING',
       submittedAt: dateFormatted,
       otpCode: initialOtp,
       emailVerified: true,
@@ -2480,7 +2651,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     setRegistrationApplications((prev) => [newApp, ...prev.filter((a) => a.id !== regId)]);
 
-    // Also add submitted KYC document as VERIFIED linked to this userId
+    // Also add submitted KYC document as PENDING_REVIEW linked to this userId
     if (data.kycDocument) {
       const kycVaultDoc: VaultDocument = {
         id: `doc-kyc-${Date.now().toString().slice(-6)}`,
@@ -2491,55 +2662,53 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fileSize: data.kycDocument.fileSize,
         mimeType: data.kycDocument.mimeType,
         uploadDate: now.toISOString().slice(0, 10),
-        status: 'VERIFIED',
+        status: 'PENDING_REVIEW',
         encryptionHash: data.kycDocument.hash,
       };
       setDocuments((prev) => [kycVaultDoc, ...prev]);
     }
 
-    const nextYear = new Date(now);
-    nextYear.setFullYear(now.getFullYear() + 1);
-    const shortDate = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    const reqId = `REQ-${Math.floor(1000 + Math.random() * 9000)}-MEMB`;
-    const activeSubscriber: MembershipSubscriber = {
-      id: `sub-${data.userId}`,
-      userId: data.userId,
-      name: fullApplicantName || data.username,
-      email: data.email,
-      company: data.employment?.jobTitle || 'Private Member',
-      requestId: reqId,
-      membershipTierId: activeTier.id,
-      membershipTierName: activeTier.name,
-      requestedTierId: activeTier.id,
-      requestedTierName: activeTier.name,
-      paymentStatus: 'ACTIVE',
-      approvalStatus: 'APPROVED',
-      proofStatus: 'RECEIPT_ATTACHED',
-      dateJoined: shortDate,
-      amountPaid: activeTier.price,
-      currency: 'USD',
-      paymentMethod: 'WIRE_TRANSFER',
-      transactionId: reqId,
-      billingAddress: {
-        streetAddress: data.residentialAddress.streetAddress,
-        city: data.residentialAddress.city,
-        state: data.residentialAddress.state,
-        zipCode: data.residentialAddress.zipCode,
-        country: data.residentialAddress.country,
-      },
-      lastRenewalDate: shortDate,
-      nextBillingDate: nextYear.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      assignedBroker: activeTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
-      assignedCareAgent: supportConfig.agentName,
-      assignedCareEmail: supportConfig.agentEmail,
-      receiptVerified: true,
-      verifiedByAgent: 'System Auto-Approval Desk',
-      paymentReceiptNote: `Automatically approved and activated by system upon registration.`,
-    };
-    setSubscribers((prev) => [
-      activeSubscriber,
-      ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower),
-    ]);
+    if (chosenTier) {
+      const shortDate = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const reqId = `REQ-${Math.floor(1000 + Math.random() * 9000)}-MEMB`;
+      const pendingSubscriber: MembershipSubscriber = {
+        id: `sub-${data.userId}`,
+        userId: data.userId,
+        name: fullApplicantName || data.username,
+        email: data.email,
+        company: data.employment?.jobTitle || 'Private Member',
+        requestId: reqId,
+        membershipTierId: null,
+        membershipTierName: 'No Active Tier',
+        requestedTierId: chosenTier.id,
+        requestedTierName: chosenTier.name,
+        paymentStatus: 'PENDING',
+        approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
+        proofStatus: 'AWAITING_PROOF',
+        dateJoined: shortDate,
+        amountPaid: chosenTier.price,
+        currency: 'USD',
+        paymentMethod: 'WIRE_TRANSFER',
+        transactionId: reqId,
+        billingAddress: {
+          streetAddress: data.residentialAddress.streetAddress,
+          city: data.residentialAddress.city,
+          state: data.residentialAddress.state,
+          zipCode: data.residentialAddress.zipCode,
+          country: data.residentialAddress.country,
+        },
+        assignedBroker: chosenTier.dedicatedBroker ? 'Julian Mercer (Managing Director)' : 'Sterling Desk Underwriting',
+        assignedCareAgent: supportConfig.agentName,
+        assignedCareEmail: supportConfig.agentEmail,
+        receiptVerified: false,
+        paymentReceiptNote: `Membership package "${chosenTier.name}" selected upon registration. Pending manual approval or decline from the Tier Approval Queue in the Admin Panel.`,
+      };
+      setSubscribers((prev) => {
+        const next = [pendingSubscriber, ...prev.filter((s) => s.email.toLowerCase() !== cleanEmailLower)];
+        broadcastSync({ subscribers: next });
+        return next;
+      });
+    }
 
     // Sync registration & KYC dossier to PHP/MySQL server immediately
     phpApi
@@ -2917,14 +3086,18 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       receiptVerified: isAutoActivated,
       wireProof: wireProof,
       paymentReceiptNote: hasAttachedProof
-        ? `Payment slip (${resolvedProofFileName}) attached for $${targetTier.price.toLocaleString()} via ${paymentMethod}. Under review by Customer Care Specialist ${supportConfig.agentName}.`
-        : `Payment submitted for $${targetTier.price.toLocaleString()} via ${paymentMethod}. Assigned Customer Care Specialist (${supportConfig.agentName}) is awaiting attached copy of proof of payment for bank clearance.`,
+        ? `Payment copy (${resolvedProofFileName}) acknowledged. Your membership tier package (${targetTier.name}) is Pending & Under Review awaiting payment clearance from the Account Department.`
+        : `Payment submitted for $${targetTier.price.toLocaleString()} via ${paymentMethod}. Please attach a copy of your payment slip for Account Department clearance review.`,
     };
 
-    setSubscribers((prev) => [
-      pendingSubscriber,
-      ...prev.filter((s) => s.userId !== currentUser.id && s.email.toLowerCase() !== currentUser.email.toLowerCase()),
-    ]);
+    setSubscribers((prev) => {
+      const next = [
+        pendingSubscriber,
+        ...prev.filter((s) => s.userId !== currentUser.id && s.email.toLowerCase() !== currentUser.email.toLowerCase()),
+      ];
+      broadcastSync({ subscribers: next });
+      return next;
+    });
 
     // 3. Update User Profile
     if (isAutoActivated) {
@@ -2977,8 +3150,8 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           assignedCareAgent: supportConfig.agentName,
           assignedCareEmail: supportConfig.agentEmail,
           receiptNote: hasAttachedProof
-            ? `Proof of payment (${resolvedProofFileName}) uploaded for ${targetTier.name}. Currently under review by Customer Care Specialist ${supportConfig.agentName}.`
-            : `Payment initiated for ${targetTier.name}. Assigned Customer Care Specialist ${supportConfig.agentName} is awaiting your attached copy of proof of payment for bank clearance.`,
+            ? `Payment copy (${resolvedProofFileName}) acknowledged. Your membership tier package (${targetTier.name}) is Pending & Under Review awaiting payment clearance from the Account Department.`
+            : `Payment initiated for ${targetTier.name}. Please attach a copy of your payment slip for Account Department clearance review.`,
           wireProof: wireProof,
         },
       }));
@@ -2987,10 +3160,10 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const pendingNoticeMsg: BrokerMessage = {
         id: `msg-${Date.now()}`,
         senderRole: 'SYSTEM',
-        senderName: 'Sterling Compliance Desk',
+        senderName: 'Sterling Account Department',
         text: hasAttachedProof
-          ? `Proof of payment (${resolvedProofFileName}) received for ${targetTier.name} ($${targetTier.price.toLocaleString()}). Your payment slip is under review and assigned Customer Care Specialist ${supportConfig.agentName} will contact you.`
-          : `Payment request ${generatedRequestId} received for ${targetTier.name} ($${targetTier.price.toLocaleString()} via ${paymentMethod}). Assigned Customer Care Specialist ${supportConfig.agentName} is awaiting your attached copy of proof of payment for bank clearance.`,
+          ? `Payment copy (${resolvedProofFileName}) acknowledged for ${targetTier.name} ($${targetTier.price.toLocaleString()}). Your membership tier package is now Pending & Under Review awaiting payment clearance from the Account Department.`
+          : `Payment request ${generatedRequestId} received for ${targetTier.name} ($${targetTier.price.toLocaleString()} via ${paymentMethod}). Please attach a copy of your payment slip for payment clearance review by the Account Department.`,
         timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
         isEncrypted: true,
       };
@@ -3007,6 +3180,7 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cardLast4: effectiveCardLast4,
         cryptoDetails,
         wireProof,
+        proofAttachmentName: resolvedProofFileName,
       }).catch(() => {});
 
       sendAutomatedEmail({
@@ -3068,14 +3242,14 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (hasAttachedProof) {
         triggerToast(
-          'Proof of Payment Received',
-          `Your attached payment slip (${resolvedProofFileName}) is under review. Assigned Customer Care Specialist ${supportConfig.agentName} will contact you.`,
+          'Payment Copy Acknowledged',
+          `Your payment copy (${resolvedProofFileName}) is acknowledged. Your membership tier package is Pending & Under Review awaiting payment clearance from the Account Department.`,
           'success'
         );
       } else {
         triggerToast(
           'Awaiting Proof of Payment',
-          `Request ${generatedRequestId} logged. Customer Care Specialist ${supportConfig.agentName} is awaiting your attached copy of proof of payment for bank clearance.`,
+          `Request ${generatedRequestId} logged. Please attach a copy of your payment slip for Account Department payment clearance.`,
           'warning'
         );
       }
@@ -3112,8 +3286,8 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const verifiedAtStr = `${shortTermStart} at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
-    setSubscribers((prev) =>
-      prev.map((s) => {
+    setSubscribers((prev) => {
+      const next = prev.map((s) => {
         if (s.id !== subscriberId) return s;
         return {
           ...s,
@@ -3121,20 +3295,22 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           membershipTierName: targetTier.name,
           requestedTierId: undefined,
           requestedTierName: undefined,
-          paymentStatus: 'ACTIVE',
-          approvalStatus: 'APPROVED',
+          paymentStatus: 'ACTIVE' as const,
+          approvalStatus: 'APPROVED' as const,
           receiptVerified: true,
           verifiedByAgent: verifyingAgent,
           verifiedAt: verifiedAtStr,
           paymentReceiptNote:
             internalNote ||
-            `Payment receipt verified and cleared by Customer Care Specialist ${verifyingAgent}. Membership tier officially upgraded.`,
+            `Payment receipt verified and cleared by Account Department (${verifyingAgent}). Membership tier officially approved.`,
           rejectionReason: undefined,
           lastRenewalDate: shortTermStart,
           nextBillingDate: shortRenewal,
         };
-      })
-    );
+      });
+      broadcastSync({ subscribers: next });
+      return next;
+    });
 
     if (subscriber.userId === currentUser.id || subscriber.email.toLowerCase() === currentUser.email.toLowerCase()) {
       setCurrentUser((prev) => ({
@@ -3217,21 +3393,23 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       year: 'numeric',
     });
 
-    setSubscribers((prev) =>
-      prev.map((s) => {
+    setSubscribers((prev) => {
+      const next = prev.map((s) => {
         if (s.id !== subscriberId) return s;
         return {
           ...s,
-          paymentStatus: 'PAST_DUE',
-          approvalStatus: 'REJECTED',
+          paymentStatus: 'PAST_DUE' as const,
+          approvalStatus: 'REJECTED' as const,
           receiptVerified: false,
           verifiedByAgent: verifyingAgent,
           verifiedAt: verifiedAtStr,
           rejectionReason: rejectionReason || 'Payment verification unsuccessful.',
-          paymentReceiptNote: rejectionReason || 'Payment receipt verification failed or was rejected by customer care.',
+          paymentReceiptNote: rejectionReason || 'Payment receipt verification failed or was rejected by the Account Department.',
         };
-      })
-    );
+      });
+      broadcastSync({ subscribers: next });
+      return next;
+    });
 
     if (subscriber.userId === currentUser.id || subscriber.email.toLowerCase() === currentUser.email.toLowerCase()) {
       setCurrentUser((prev) => ({
@@ -3311,20 +3489,22 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!subscriber) {
       return { success: false, syncedToDb: false, message: 'Subscriber not found.' };
     }
-    setSubscribers((prev) =>
-      prev.map((s) =>
+    setSubscribers((prev) => {
+      const next = prev.map((s) =>
         s.id === subscriberId
           ? {
               ...s,
-              paymentStatus: 'PENDING',
-              approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
+              paymentStatus: 'PENDING' as const,
+              approvalStatus: 'AWAITING_PAYMENT_VERIFICATION' as const,
               receiptVerified: false,
-              paymentReceiptNote: internalNote || 'Status set to pending verification.',
+              paymentReceiptNote: internalNote || 'Status set to pending verification awaiting Account Department clearance.',
               rejectionReason: undefined,
             }
           : s
-      )
-    );
+      );
+      broadcastSync({ subscribers: next });
+      return next;
+    });
     if (subscriber.userId === currentUser.id || subscriber.email.toLowerCase() === currentUser.email.toLowerCase()) {
       setCurrentUser((prev) => ({
         ...prev,
@@ -3351,47 +3531,67 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const resubmitClientProof = (proofFileName: string = 'Payment_Receipt_Proof_Updated.pdf', userNote?: string) => {
-    const defaultNote = userNote || 'Payment receipt re-uploaded by client for expedited verification.';
+    const ackNote =
+      userNote && userNote.trim().length > 0
+        ? `${userNote.trim()} — Payment copy (${proofFileName}) acknowledged. Membership tier package placed on Pending & Under Review awaiting payment clearance from the Account Department.`
+        : `Payment copy (${proofFileName}) acknowledged. Your membership tier package is Pending & Under Review awaiting payment clearance from the Account Department.`;
     const now = new Date();
     const dateFormatted = `${now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const targetSubId = currentUser.pendingUpgrade?.id || currentUser.pendingUpgrade?.requestId || `sub-${currentUser.id}`;
 
     setCurrentUser((prev) => {
       if (!prev.pendingUpgrade) return prev;
       return {
         ...prev,
+        membershipStatus: prev.membershipTierId ? prev.membershipStatus : 'PENDING_REVIEW',
         pendingUpgrade: {
           ...prev.pendingUpgrade,
           status: 'PENDING_VERIFICATION',
           proofStatus: 'RECEIPT_ATTACHED',
           proofAttachmentName: proofFileName,
-          receiptNote: defaultNote,
+          receiptNote: ackNote,
           requestedAt: dateFormatted,
           rejectionReason: undefined,
         },
       };
     });
 
-    setSubscribers((prev) =>
-      prev.map((s) => {
+    setSubscribers((prev) => {
+      const next = prev.map((s) => {
         if (s.userId === currentUser.id || s.email.toLowerCase() === currentUser.email.toLowerCase()) {
           return {
             ...s,
-            paymentStatus: 'PENDING',
-            approvalStatus: 'AWAITING_PAYMENT_VERIFICATION',
-            proofStatus: 'RECEIPT_ATTACHED',
+            paymentStatus: 'PENDING' as const,
+            approvalStatus: 'AWAITING_PAYMENT_VERIFICATION' as const,
+            proofStatus: 'RECEIPT_ATTACHED' as const,
             proofAttachmentName: proofFileName,
-            paymentReceiptNote: defaultNote,
+            paymentReceiptNote: ackNote,
             rejectionReason: undefined,
             receiptVerified: false,
           };
         }
         return s;
-      })
-    );
+      });
+      broadcastSync({ subscribers: next });
+      return next;
+    });
+
+    phpApi
+      .resubmitProof(
+        {
+          subscriberId: targetSubId,
+          userId: currentUser.id,
+          email: currentUser.email,
+          fileName: proofFileName,
+          note: ackNote,
+        },
+        clientAuthToken
+      )
+      .catch(() => {});
 
     triggerToast(
-      'Proof of Payment Under Review',
-      `Your payment copy (${proofFileName}) has been received and is under review. Assigned Customer Care Specialist ${supportConfig.agentName} will contact you shortly.`,
+      'Payment Copy Acknowledged',
+      `Your payment copy (${proofFileName}) has been received. Your membership tier package is Pending & Under Review awaiting payment clearance from the Account Department.`,
       'success'
     );
   };

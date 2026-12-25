@@ -235,9 +235,11 @@ export const UserDashboardStatusCard: React.FC = () => {
                 {isApproved
                   ? 'Active Approved Plan'
                   : isPending
-                  ? 'Pending Customer Care Approval'
+                  ? hasUploadedProof
+                    ? 'Pending & Under Review · Account Dept.'
+                    : 'Pending Tier Approval'
                   : isDeclined
-                  ? 'Action Required'
+                  ? 'Declined · Action Required'
                   : 'Not Assigned Yet'}
               </span>
             </h2>
@@ -341,25 +343,27 @@ export const UserDashboardStatusCard: React.FC = () => {
                   </div>
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 mb-1">
-                      {hasUploadedProof ? 'Proof Uploaded · Under Review' : 'Awaiting Proof of Payment'}
+                      {hasUploadedProof
+                        ? 'Pending & Under Review · Awaiting Account Department Clearance'
+                        : 'Awaiting Proof of Payment'}
                     </div>
                     <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
                       {hasUploadedProof
-                        ? 'Proof of payment received and currently under review.'
-                        : 'Assigned Customer Care Specialist is awaiting your proof of payment.'}
+                        ? 'Payment copy acknowledged — Pending & Under Review.'
+                        : 'Attach a copy of your payment slip for Account Department review.'}
                     </h3>
                     <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                       {hasUploadedProof ? (
                         <>
-                          Thank you — we have received your attached payment copy{' '}
+                          Thank you — we have acknowledged your attached payment copy{' '}
                           {uploadedProofName ? (
                             <strong className="text-emerald-300 font-mono">({uploadedProofName})</strong>
                           ) : null}{' '}
-                          for <strong className="text-white">{pending?.requestedTierName}</strong> (${pending?.requestedAmount?.toLocaleString()} USD). It is currently under review for bank clearance, and your assigned Customer Care Specialist (<strong className="text-white">{supportConfig.agentName}</strong>) will contact you shortly.
+                          for <strong className="text-white">{pending?.requestedTierName}</strong> (${pending?.requestedAmount?.toLocaleString()} USD). Your membership tier package is now <strong className="text-amber-300">Pending &amp; Under Review</strong>, awaiting payment clearance from the <strong className="text-white">Account Department</strong>.
                         </>
                       ) : (
                         <>
-                          Your request for <strong className="text-white">{pending?.requestedTierName}</strong> (${pending?.requestedAmount?.toLocaleString()} USD) is logged, but no payment copy has been uploaded yet. Your assigned Customer Care Specialist (<strong className="text-white">{supportConfig.agentName}</strong>) is awaiting your attached copy of proof of payment for bank clearance.
+                          Your request for <strong className="text-white">{pending?.requestedTierName}</strong> (${pending?.requestedAmount?.toLocaleString()} USD) is logged and awaiting manual approval from the Admin Panel Tier Approval Queue. Please attach a copy of your payment slip for payment clearance by the <strong className="text-white">Account Department</strong>.
                         </>
                       )}
                     </p>
@@ -386,7 +390,7 @@ export const UserDashboardStatusCard: React.FC = () => {
                         Action Required: Attach Copy of Proof of Payment
                       </div>
                       <p className="text-amber-200/90 leading-relaxed">
-                        Assigned Customer Care Specialist <strong className="text-white">{supportConfig.agentName}</strong> is awaiting your attached copy of proof of payment for bank clearance.
+                        Attach a copy of your paid membership tier receipt so the <strong className="text-white">Account Department</strong> can process payment clearance.
                       </p>
                     </div>
                   </div>
@@ -408,10 +412,10 @@ export const UserDashboardStatusCard: React.FC = () => {
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <div className="space-y-0.5">
                       <div className="font-semibold text-emerald-300">
-                        Proof of Payment Acknowledged · Under Bank Clearance Review
+                        Payment Copy Acknowledged · Pending &amp; Under Review (Awaiting Account Department Clearance)
                       </div>
                       <p className="text-slate-300 leading-relaxed">
-                        Your payment copy{uploadedProofName ? ` (${uploadedProofName})` : ''} has been acknowledged and is under review. Assigned Customer Care Specialist <strong className="text-white">{supportConfig.agentName}</strong> will contact you.
+                        Your attached payment copy{uploadedProofName ? ` (${uploadedProofName})` : ''} has been acknowledged. Your membership tier package is placed on <strong className="text-amber-300">Pending &amp; Under Review</strong> awaiting payment clearance from the <strong className="text-white">Account Department</strong>.
                       </p>
                     </div>
                   </div>
