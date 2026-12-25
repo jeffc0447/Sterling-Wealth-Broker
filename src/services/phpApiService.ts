@@ -534,11 +534,50 @@ export const phpApi = {
     return res.reachable ? res : null;
   },
 
-  sendChatMessage: async (userId: string, text: string) => {
-    const res = await apiRequest('chat.php?action=send', {
+  sendChatMessage: async (
+    userId: string,
+    text: string,
+    options?: {
+      senderName?: string;
+      senderEmail?: string;
+      companyName?: string;
+      questionCount?: number;
+    }
+  ) => {
+    const res = await apiRequest<{
+      questionCount?: number;
+      maxQuestions?: number;
+      handedOffToCare?: boolean;
+      robotResponse?: Record<string, unknown>;
+    }>('chat.php?action=send', {
       method: 'POST',
-      body: { userId, text },
+      body: {
+        userId,
+        text,
+        senderName: options?.senderName,
+        senderEmail: options?.senderEmail,
+        companyName: options?.companyName,
+        questionCount: options?.questionCount,
+      },
     });
+    return res.reachable ? res : null;
+  },
+
+  resetChatSession: async (
+    userId: string,
+    options?: { companyName?: string; reason?: 'manual' | 'timeout' | 'initial' }
+  ) => {
+    const res = await apiRequest<{ messages?: Array<Record<string, unknown>> }>(
+      'chat.php?action=reset',
+      {
+        method: 'POST',
+        body: {
+          userId,
+          companyName: options?.companyName,
+          reason: options?.reason || 'manual',
+        },
+      }
+    );
     return res.reachable ? res : null;
   },
 

@@ -96,7 +96,7 @@ export const FaqPage: React.FC = () => {
       categoryLabel: 'Security & Compliance',
       question: 'How does the Encrypted Broker Chat session operate?',
       answer:
-        'All client portal messages are end-to-end encrypted using client-side AES-256 keys. The chat is staffed by an automated robotic assistant that answers initial queries regarding covenant ratios, document checklists, and vault protocols. After 3–5 queries, the session seamlessly transfers to your assigned underwriter for bespoke advisory.',
+        'All client portal messages are protected by AES-256 GCM encryption. Every session opens with Mark robot support, who welcomes you and asks for your full name and membership email address before answering accurate questions about our membership tiers, loan products, rates, payments, Account Department clearance, and KYC vault. After 10 answered questions, you are referred directly to our Support Department or your assigned agent specialist. If 4 minutes pass without a reply from you, the chat ends, clears the previous conversation, and opens a fresh session.',
     },
     {
       id: 'faq-10',

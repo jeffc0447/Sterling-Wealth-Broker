@@ -65,6 +65,15 @@ import {
   replaceDomainInEmail,
   getDomainEmail,
 } from '../utils/domainHelper';
+import {
+  CHAT_INACTIVITY_TIMEOUT_MS,
+  ChatUserIdentity,
+  MAX_CHAT_QUESTIONS,
+  MARK_BOT_NAME,
+  createMarkWelcomeMessages,
+  generateMarkBotReply,
+  isMarkWelcomeSession,
+} from '../utils/brokerChatBot';
 
 export type ViewMode = 'PUBLIC' | 'PORTAL' | 'ADMIN' | 'CONFIRMATION_FLOW' | 'REGISTER';
 export type PublicPage = 
@@ -250,7 +259,11 @@ interface BrokerContextType {
   uploadDocument: (doc: Omit<VaultDocument, 'id' | 'uploadDate' | 'status' | 'encryptionHash'>) => void;
   sendMessage: (text: string) => void;
   chatQuestionCount: number;
-  resetChatQuestions: () => void;
+  chatMaxQuestions: number;
+  chatUserIdentity: ChatUserIdentity;
+  chatSecondsRemaining: number | null;
+  markChatSessionActive: () => void;
+  resetChatQuestions: (reason?: 'manual' | 'timeout') => void;
   updateTierCMS: (tier: MembershipTier) => Promise<DbActionResult>;
   createTierCMS: (tier: MembershipTier) => Promise<DbActionResult>;
   deleteTierCMS: (tierId: string) => Promise<DbActionResult>;
@@ -665,8 +678,18 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const [messages, setMessages] = useState<BrokerMessage[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY}_msgs`);
-    return saved ? JSON.parse(saved) : INITIAL_MESSAGES;
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_msgs`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0 && isMarkWelcomeSession(parsed)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fall through to fresh Mark welcome session
+    }
+    return createMarkWelcomeMessages(formatTimestampYMDHM(), DEFAULT_SITE_BRANDING.siteName, 'initial');
   });
 
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
@@ -1331,17 +1354,116 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [chatQuestionCount, setChatQuestionCount] = useState<number>(() => {
     try {
+      const savedMsgs = localStorage.getItem(`${STORAGE_KEY}_msgs`);
+      if (savedMsgs) {
+        const parsed = JSON.parse(savedMsgs);
+        if (Array.isArray(parsed) && !isMarkWelcomeSession(parsed)) {
+          localStorage.setItem(`${STORAGE_KEY}_chat_qcount`, '0');
+          return 0;
+        }
+      }
       const saved = localStorage.getItem(`${STORAGE_KEY}_chat_qcount`);
-      return saved ? parseInt(saved, 10) : 0;
+      return saved ? Math.min(MAX_CHAT_QUESTIONS, Math.max(0, parseInt(saved, 10) || 0)) : 0;
     } catch {
       return 0;
     }
   });
 
-  const resetChatQuestions = () => {
-    setChatQuestionCount(0);
-    localStorage.setItem(`${STORAGE_KEY}_chat_qcount`, '0');
+  const [chatUserIdentity, setChatUserIdentity] = useState<ChatUserIdentity>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_chat_identity`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [chatLastActivityAt, setChatLastActivityAt] = useState<number | null>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_chat_last_activity`);
+      const parsed = saved ? parseInt(saved, 10) : NaN;
+      return Number.isFinite(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [chatSecondsRemaining, setChatSecondsRemaining] = useState<number | null>(null);
+  const chatSessionVersionRef = useRef<number>(0);
+
+  const persistChatActivity = (ts: number | null) => {
+    setChatLastActivityAt(ts);
+    try {
+      if (ts === null) {
+        localStorage.removeItem(`${STORAGE_KEY}_chat_last_activity`);
+      } else {
+        localStorage.setItem(`${STORAGE_KEY}_chat_last_activity`, String(ts));
+      }
+    } catch {
+      // ignore
+    }
   };
+
+  const resetChatQuestions = (reason: 'manual' | 'timeout' = 'manual') => {
+    chatSessionVersionRef.current += 1;
+    const siteName = siteBranding.siteName || DEFAULT_SITE_BRANDING.siteName;
+    const freshMessages = createMarkWelcomeMessages(formatTimestampYMDHM(), siteName, reason);
+
+    setMessages(freshMessages);
+    setChatQuestionCount(0);
+    setChatUserIdentity({});
+    persistChatActivity(null);
+    setChatSecondsRemaining(null);
+
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_chat_qcount`, '0');
+      localStorage.removeItem(`${STORAGE_KEY}_chat_identity`);
+    } catch {
+      // ignore
+    }
+
+    if (currentUser?.id) {
+      phpApi.resetChatSession(currentUser.id, { companyName: siteName, reason }).catch(() => {});
+    }
+
+    if (reason === 'timeout') {
+      triggerToast(
+        'Chat Session Ended (4-Min Inactivity)',
+        'No reply received for 4 minutes. Previous conversation cleared and a new session with Mark robot support is now open.',
+        'warning'
+      );
+    }
+  };
+
+  const markChatSessionActive = () => {
+    if (chatLastActivityAt === null) {
+      const nowMs = Date.now();
+      persistChatActivity(nowMs);
+      setChatSecondsRemaining(Math.ceil(CHAT_INACTIVITY_TIMEOUT_MS / 1000));
+    }
+  };
+
+  // Monitor 4-minute inactivity timeout across active chat sessions
+  useEffect(() => {
+    if (chatLastActivityAt === null) {
+      setChatSecondsRemaining(null);
+      return;
+    }
+
+    const tick = () => {
+      const elapsed = Date.now() - chatLastActivityAt;
+      const remainingMs = CHAT_INACTIVITY_TIMEOUT_MS - elapsed;
+      if (remainingMs <= 0) {
+        resetChatQuestions('timeout');
+      } else {
+        setChatSecondsRemaining(Math.ceil(remainingMs / 1000));
+      }
+    };
+
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [chatLastActivityAt]);
 
   const [pendingTierTransition, setPendingTierTransition] = useState<TierTransitionNotice | null>(null);
 
@@ -3925,68 +4047,93 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const sendMessage = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const nowTs = Date.now();
     const now = formatTimestampYMDHM();
+    const sessionVersion = chatSessionVersionRef.current;
+
+    const replyPlan = generateMarkBotReply({
+      text: trimmed,
+      currentQuestionCount: chatQuestionCount,
+      maxQuestions: MAX_CHAT_QUESTIONS,
+      identity: chatUserIdentity,
+      currentUser,
+      tiers,
+      instruments,
+      applications,
+      documents,
+      supportConfig,
+      domainName: siteBranding.domainName,
+      companyName: siteBranding.siteName || DEFAULT_SITE_BRANDING.siteName,
+    });
+
+    const senderDisplayName = replyPlan.updatedIdentity.name || currentUser.name || 'Member';
     const userMsg: BrokerMessage = {
-      id: `msg-${Date.now()}`,
+      id: `msg-u-${nowTs}`,
       senderRole: 'CLIENT',
-      senderName: currentUser.name,
-      text,
+      senderName: senderDisplayName,
+      text: trimmed,
       timestamp: now,
       isEncrypted: true,
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    phpApi.sendChatMessage(currentUser.id, text).catch(() => {});
+    persistChatActivity(nowTs);
+    setChatSecondsRemaining(Math.ceil(CHAT_INACTIVITY_TIMEOUT_MS / 1000));
 
-    const newCount = chatQuestionCount + 1;
-    setChatQuestionCount(newCount);
-    try {
-      localStorage.setItem(`${STORAGE_KEY}_chat_qcount`, newCount.toString());
-    } catch {
-      // ignore
+    // Persist extracted user identity (name / membership email)
+    if (
+      replyPlan.updatedIdentity.name !== chatUserIdentity.name ||
+      replyPlan.updatedIdentity.email !== chatUserIdentity.email
+    ) {
+      setChatUserIdentity(replyPlan.updatedIdentity);
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_chat_identity`, JSON.stringify(replyPlan.updatedIdentity));
+      } catch {
+        // ignore
+      }
     }
 
-    // Automated Broker Robot responds after 900ms
-    setTimeout(() => {
-      let botReply = '';
-      const lower = text.toLowerCase();
-
-      // Check if triage limit is reached (after 3-5 questions, e.g. at 4 questions)
-      if (newCount >= 4) {
-        const primaryMail = supportConfig.agentEmail || 'jeffery@accountant.com';
-        const secondaryMail = getDomainEmail(supportConfig.agentSecondaryEmail, 'jeffery', siteBranding.domainName);
-        botReply = `🤖 Automated Broker Assistant: You have reached our automated assistance triage limit (${newCount} questions answered). Please contact your assigned Customer Care Specialist, ${supportConfig.agentName || 'Jeffery Dean'}, who will be assisting you with your loan process and further inquiries:\n\nContact Details for your Agent:\n• Name: ${supportConfig.agentName || 'Jeffery Dean'}\n• Emails: ${primaryMail} | ${secondaryMail}\n• Phone: ${supportConfig.agentPhone || '+1 (800) 555-0199 Ext. 104'}\n\nPlease email your questions directly to ${primaryMail} or ${secondaryMail} for personalized underwriting assistance.`;
-      } else {
-        if (lower.includes('rate') || lower.includes('interest') || lower.includes('apr')) {
-          botReply = `🤖 Automated Assistant: Our syndicate lending rates are SOFR-benchmarked. Your active tier unlocks preferential discounts (up to 2.75% off standard rates) with zero prepayment penalties across partner banks. (Automated Triage: Question ${newCount} of 4 answered)`;
-        } else if (lower.includes('tier') || lower.includes('upgrade') || lower.includes('limit') || lower.includes('package') || lower.includes('loan')) {
-          botReply = `🤖 Automated Assistant: Membership packages scale your borrowing capacity from $10k–$50k up to $15M+ syndicate lines. All upgrades are submitted for manual clearance from the Admin Panel by our underwriting desk. (Automated Triage: Question ${newCount} of 4 answered)`;
-        } else if (lower.includes('wire') || lower.includes('bank') || lower.includes('transfer') || lower.includes('account')) {
-          botReply = `🤖 Automated Assistant: Bank Wire Transfers are routed directly into our institutional escrow depository accounts. Requests are logged as Pending Verification and manually approved by Customer Care Specialist ${supportConfig.agentName || 'Jeffery Dean'}. (Automated Triage: Question ${newCount} of 4 answered)`;
-        } else if (lower.includes('document') || lower.includes('kyc') || lower.includes('passport') || lower.includes('statement') || lower.includes('vault')) {
-          botReply = `🤖 Automated Assistant: All KYC identity documents, 3-month bank statements, and company filings are encrypted in our zero-knowledge AES-256 GCM vault with immutable SHA-256 audit hashes. (Automated Triage: Question ${newCount} of 4 answered)`;
-        } else {
-          const generalReplies = [
-            `🤖 Automated Assistant: Underwriting Analysis — Your active profile is in good standing. Syndicate review turnaround is governed by your tier SLA. For specific loan covenants, please consult your desk file. (Automated Triage: Question ${newCount} of 4 answered)`,
-            `🤖 Automated Assistant: Credit Facilities — We partner with 30+ Tier-1 financial institutions including Barclays, JPMorgan, and Wells Fargo for commercial credit lines, equipment financing, and private notes. (Automated Triage: Question ${newCount} of 4 answered)`,
-            `🤖 Automated Assistant: Brokerage Privileges — Your membership guarantees dedicated underwriter coverage, automated proof of funds certificates, and escrow protections. (Automated Triage: Question ${newCount} of 4 answered)`,
-          ];
-          botReply = generalReplies[(newCount - 1) % generalReplies.length];
-        }
+    if (replyPlan.newQuestionCount !== chatQuestionCount) {
+      setChatQuestionCount(replyPlan.newQuestionCount);
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_chat_qcount`, String(replyPlan.newQuestionCount));
+      } catch {
+        // ignore
       }
+    }
 
+    phpApi
+      .sendChatMessage(currentUser.id, trimmed, {
+        senderName: senderDisplayName,
+        senderEmail: replyPlan.updatedIdentity.email || currentUser.email,
+        companyName: siteBranding.siteName || DEFAULT_SITE_BRANDING.siteName,
+        questionCount: replyPlan.newQuestionCount,
+      })
+      .catch(() => {});
+
+    // Mark robot support responds after 650ms (guarded against reset/timeout)
+    setTimeout(() => {
+      if (chatSessionVersionRef.current !== sessionVersion) return;
+
+      const replyTs = Date.now();
       setMessages((prev) => [
         ...prev,
         {
-          id: `msg-${Date.now() + 1}`,
+          id: `msg-mark-${replyTs}`,
           senderRole: 'BROKER',
-          senderName: 'Sterling Automated Assistant (Robot Desk)',
-          text: botReply,
+          senderName: MARK_BOT_NAME,
+          text: replyPlan.reply,
           timestamp: formatTimestampYMDHM(),
           isEncrypted: true,
         },
       ]);
-    }, 900);
+      // Start fresh 4-minute reply countdown from Mark's message
+      persistChatActivity(replyTs);
+      setChatSecondsRemaining(Math.ceil(CHAT_INACTIVITY_TIMEOUT_MS / 1000));
+    }, 650);
   };
 
   const updateTierCMS = async (updatedTier: MembershipTier): Promise<DbActionResult> => {
@@ -4210,7 +4357,10 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setApplications(INITIAL_APPLICATIONS);
     setDocuments(INITIAL_DOCUMENTS);
     setTransactions(INITIAL_TRANSACTIONS);
-    setMessages(INITIAL_MESSAGES);
+    setMessages(createMarkWelcomeMessages(formatTimestampYMDHM(), siteBranding.siteName || DEFAULT_SITE_BRANDING.siteName, 'initial'));
+    setChatQuestionCount(0);
+    setChatUserIdentity({});
+    persistChatActivity(null);
     setCurrentUser(CURRENT_CLIENT_USER);
     setSubscribers(INITIAL_SUBSCRIBERS);
     setRegistrationApplications(INITIAL_REGISTRATION_APPLICATIONS);
@@ -4487,6 +4637,10 @@ export const BrokerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         uploadDocument,
         sendMessage,
         chatQuestionCount,
+        chatMaxQuestions: MAX_CHAT_QUESTIONS,
+        chatUserIdentity,
+        chatSecondsRemaining,
+        markChatSessionActive,
         resetChatQuestions,
         updateTierCMS,
         createTierCMS,

@@ -583,35 +583,19 @@ export const INITIAL_TRANSACTIONS: TransactionRecord[] = [
 
 export const INITIAL_MESSAGES: BrokerMessage[] = [
   {
-    id: 'msg-1',
+    id: 'msg-sys-init',
     senderRole: 'SYSTEM',
-    senderName: 'Sterling Security Core',
-    text: 'Encrypted end-to-end channel established. Session key generated under AES-256 GCM. All files exchanged are automatically stamped with immutable cryptographic hashes.',
-    timestamp: '2026-10-15 11:25',
+    senderName: 'Broker Security Core',
+    text: 'Encrypted end-to-end channel established. AES-256 GCM session active with Mark robot support.',
+    timestamp: 'Just now',
     isEncrypted: true,
   },
   {
-    id: 'msg-2',
+    id: 'msg-mark-init',
     senderRole: 'BROKER',
-    senderName: 'Julian Sterling (Principal Broker)',
-    text: 'Good morning Alexander. Welcome to the Gold Executive tier. I have reviewed your preliminary financial profile. Your corporate revenue from VanceTech Holdings positions you very favorably for our Barclays 24-month revolving line.',
-    timestamp: '2026-10-15 11:32',
-    isEncrypted: true,
-  },
-  {
-    id: 'msg-3',
-    senderRole: 'CLIENT',
-    senderName: 'Alexander Vance',
-    text: 'Thank you Julian. We are locking in a vendor bulk rebate before month-end, so the $180,000 credit ceiling is time-sensitive. The audited P&L statement and tax returns are uploaded in the Document Vault.',
-    timestamp: '2026-10-15 14:10',
-    isEncrypted: true,
-  },
-  {
-    id: 'msg-4',
-    senderRole: 'BROKER',
-    senderName: 'Julian Sterling (Principal Broker)',
-    text: 'Splendid. I inspected the documents; our underwriting team confirmed DSCR is 2.4x. I have directly submitted Application #SWB-2026-9481 to Barclays Corporate Desk. You will see real-time status updates in your tracker.',
-    timestamp: '2026-10-24 14:35',
+    senderName: 'Mark robot support',
+    text: 'Welcome to Sterling Wealth Brokerage! I am Mark robot support, your encrypted broker assistant. Before we proceed, please identify yourself by sharing your full name and your membership email address. I can also answer accurate questions about our membership tiers, loan facilities, interest rates, eligibility, payments, Account Department clearance, KYC document vault, and support services.',
+    timestamp: 'Just now',
     isEncrypted: true,
   },
 ];

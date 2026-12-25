@@ -641,9 +641,9 @@ INSERT INTO `membership_subscribers` (
 
 -- Initial Encrypted Broker Chat Welcome Messages
 INSERT INTO `broker_messages` (`id`, `user_id`, `sender_role`, `sender_name`, `text`, `timestamp`, `is_encrypted`) VALUES
-('msg-init-1', 'usr-alexander-vance', 'SYSTEM', 'Broker Security Guard', 'Encrypted session established. AES-256 GCM channel active with Marcus Vance (Assigned Private Broker).', '10:00 AM', 1),
-('msg-init-2', 'usr-alexander-vance', 'BROKER', 'Marcus Vance', 'Hello Alexander. I am monitoring your credit facility portfolio. How may our underwriting desk assist you today?', '10:01 AM', 1)
-ON DUPLICATE KEY UPDATE `text`=VALUES(`text`);
+('msg-init-1', 'usr-alexander-vance', 'SYSTEM', 'Broker Security Core', 'Encrypted end-to-end channel established. AES-256 GCM session active with Mark robot support.', '10:00 AM', 1),
+('msg-init-2', 'usr-alexander-vance', 'BROKER', 'Mark robot support', 'Welcome to Sterling Wealth Brokerage! I am Mark robot support, your encrypted broker assistant. Before we proceed, please identify yourself by sharing your full name and your membership email address. I can also answer accurate questions about our membership tiers, loan facilities, interest rates, eligibility, payments, Account Department clearance, KYC document vault, and support services.', '10:01 AM', 1)
+ON DUPLICATE KEY UPDATE `sender_name`=VALUES(`sender_name`), `text`=VALUES(`text`);
 
 -- Default System Settings: Support Config, Bank Wire Coordinates & Domain Config
 INSERT INTO `system_settings` (`setting_key`, `setting_value`) VALUES
